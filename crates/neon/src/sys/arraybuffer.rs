@@ -12,7 +12,7 @@ pub unsafe fn new(env: Env, len: usize) -> Result<Local, napi::Status> {
     let status = napi::create_arraybuffer(env, len, null_mut(), buf.as_mut_ptr());
 
     match status {
-        Err(err @ napi::Status::PendingException) => return Err(err),
+        Err(err @ napi::Status::PENDING_EXCEPTION) => return Err(err),
         status => status.unwrap(),
     };
 

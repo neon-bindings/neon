@@ -203,7 +203,7 @@ macro_rules! generate {
                 #[allow(unused)]
                 let r = (NAPI.$name)($($param,)*);
                 $(match r {
-                    <$rtype>::Ok => Ok(()),
+                    <$rtype>::OK => Ok(()),
                     status => Err(status)
                 })*
             }

@@ -357,7 +357,7 @@ pub trait Object: Value {
         unsafe {
             match sys::object::freeze(env, obj) {
                 Ok(()) => Ok(self),
-                Err(sys::Status::PendingException) => Err(Throw::new()),
+                Err(sys::Status::PENDING_EXCEPTION) => Err(Throw::new()),
                 _ => cx.throw_type_error("object cannot be frozen"),
             }
         }
@@ -370,7 +370,7 @@ pub trait Object: Value {
         unsafe {
             match sys::object::seal(env, obj) {
                 Ok(()) => Ok(self),
-                Err(sys::Status::PendingException) => Err(Throw::new()),
+                Err(sys::Status::PENDING_EXCEPTION) => Err(Throw::new()),
                 _ => cx.throw_type_error("object cannot be sealed"),
             }
         }

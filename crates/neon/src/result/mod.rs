@@ -58,7 +58,7 @@ impl Throw {
     /// # Safety
     ///
     /// `Throw` should *only* be constructed when the JavaScript VM is in a
-    /// throwing state. I.e., when [`Status::PendingException`](crate::sys::bindings::Status::PendingException)
+    /// throwing state. I.e., when [`Status::PENDING_EXCEPTION`](crate::sys::bindings::Status::PENDING_EXCEPTION)
     /// is returned.
     pub unsafe fn new() -> Self {
         Self(PhantomData)
