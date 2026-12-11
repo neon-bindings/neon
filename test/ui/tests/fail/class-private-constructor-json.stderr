@@ -1,0 +1,5 @@
+error: `private` can't be combined with `json`: a private constructor is only called from Rust, never from JavaScript
+ --> tests/fail/class-private-constructor-json.rs:6:12
+  |
+6 |     #[neon(private, json)]
+  |            ^^^^^^^

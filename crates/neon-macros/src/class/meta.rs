@@ -5,6 +5,8 @@ pub(crate) struct Meta {
     pub(super) json: bool,
     pub(super) context: bool,
     pub(super) this: bool,
+    /// `#[neon(private)]` on `fn new`: only Rust constructs the class.
+    pub(super) private: Option<proc_macro2::Span>,
     pub(super) ts_skip: bool,
     pub(super) ts_returns: Option<String>,
 }
@@ -93,6 +95,11 @@ impl syn::parse::Parser for Parser {
 
             if meta.path.is_ident("this") {
                 attr.this = true;
+                return Ok(());
+            }
+
+            if meta.path.is_ident("private") {
+                attr.private = Some(syn::spanned::Spanned::span(&meta.path));
                 return Ok(());
             }
 

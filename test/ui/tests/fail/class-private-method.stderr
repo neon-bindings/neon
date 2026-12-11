@@ -1,0 +1,5 @@
+error: `private` is only supported on the `new` constructor
+  --> tests/fail/class-private-method.rs:10:12
+   |
+10 |     #[neon(private)]
+   |            ^^^^^^^

@@ -575,3 +575,57 @@ impl Expando {
         Ok(value.value(cx) as i32)
     }
 }
+
+// A class only Rust can construct. Its `new` takes a type JavaScript can't
+// produce (and that doesn't implement `TryFromJs`); instances come from
+// `make_private_token`.
+pub struct TokenSecret(u32);
+
+#[derive(Clone)]
+pub struct PrivateToken {
+    secret: u32,
+}
+
+#[neon::export(class)]
+impl PrivateToken {
+    #[neon(private)]
+    pub fn new(secret: TokenSecret) -> Self {
+        Self { secret: secret.0 }
+    }
+
+    pub fn value(&self) -> u32 {
+        self.secret
+    }
+}
+
+#[neon::export]
+fn make_private_token(secret: u32) -> PrivateToken {
+    PrivateToken::new(TokenSecret(secret))
+}
+
+#[neon::export]
+fn read_private_token(token: PrivateToken) -> u32 {
+    token.secret
+}
+
+// A bodiless private constructor: a marker for a class Rust builds without a
+// constructor function.
+#[derive(Clone)]
+pub struct PrivateMarker {
+    label: String,
+}
+
+#[neon::export(class)]
+impl PrivateMarker {
+    #[neon(private)]
+    fn new();
+
+    pub fn label(&self) -> String {
+        self.label.clone()
+    }
+}
+
+#[neon::export]
+fn make_private_marker(label: String) -> PrivateMarker {
+    PrivateMarker { label }
+}

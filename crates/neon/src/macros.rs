@@ -39,7 +39,8 @@
 ///
 /// Classes must have exactly one constructor method named `new`. The constructor takes
 /// the class parameters and returns `Self`. Constructor arguments can be any type that
-/// implements [`TryFromJs`](crate::types::extract::TryFromJs).
+/// implements [`TryFromJs`](crate::types::extract::TryFromJs) (any type at all for a
+/// [private constructor](#private-constructors)).
 ///
 /// ```
 /// # use neon::prelude::*;
@@ -54,6 +55,72 @@
 ///     pub fn new(name: String, age: u32) -> Self {
 ///         Self { name, age }
 ///     }
+/// }
+/// ```
+///
+/// ### Private constructors
+///
+/// Some classes should only be constructed by Rust, because an instance is only
+/// valid if Rust created it: a login session, or a handle tied to a parent object.
+/// Mark the constructor `#[neon(private)]`. JavaScript can still use instances and
+/// check them with `instanceof`, but calling the constructor from JavaScript throws a
+/// `TypeError`. Instances returned from Rust don't go through `new`, so a private
+/// constructor isn't called from JavaScript at all, and its arguments don't need to
+/// implement [`TryFromJs`](crate::types::extract::TryFromJs).
+///
+/// ```
+/// # use neon::prelude::*;
+/// pub struct Credentials {
+///     user: String,
+/// }
+///
+/// #[derive(Clone)]
+/// pub struct Session {
+///     user: String,
+/// }
+///
+/// #[neon::class]
+/// impl Session {
+///     #[neon(private)]
+///     pub fn new(credentials: Credentials) -> Self {
+///         Self { user: credentials.user }
+///     }
+///
+///     pub fn user(&self) -> String {
+///         self.user.clone()
+///     }
+/// }
+///
+/// // The only way to get a `Session` from JavaScript.
+/// #[neon::export]
+/// fn login(user: String) -> Session {
+///     Session::new(Credentials { user })
+/// }
+/// ```
+///
+/// If Rust never calls the constructor, because it builds instances another way,
+/// declare it without a body. It's then only a marker, and the macro removes it:
+///
+/// ```
+/// # use neon::prelude::*;
+/// #[derive(Clone)]
+/// pub struct Token {
+///     id: u32,
+/// }
+///
+/// #[neon::class]
+/// impl Token {
+///     #[neon(private)]
+///     fn new();
+///
+///     pub fn id(&self) -> u32 {
+///         self.id
+///     }
+/// }
+///
+/// #[neon::export]
+/// fn issue_token(id: u32) -> Token {
+///     Token { id }
 /// }
 /// ```
 ///

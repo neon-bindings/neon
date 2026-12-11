@@ -1,0 +1,5 @@
+error: only the constructor can be declared without a body, as `#[neon(private)] fn new();`
+ --> tests/fail/class-bodiless-method.rs:9:8
+  |
+9 |     fn later(&self);
+  |        ^^^^^
