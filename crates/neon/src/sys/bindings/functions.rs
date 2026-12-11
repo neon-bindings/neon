@@ -531,7 +531,7 @@ unsafe fn get_version(host: &libloading::Library, env: Env) -> Result<u32, liblo
     let get_version = host.get::<fn(Env, *mut u32) -> Status>(b"napi_get_version")?;
     let mut version = 0;
 
-    assert_eq!(get_version(env, &mut version as *mut _), Status::Ok,);
+    assert_eq!(get_version(env, &mut version as *mut _), Status::OK,);
 
     Ok(version)
 }

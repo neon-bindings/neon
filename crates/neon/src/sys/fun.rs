@@ -23,7 +23,7 @@ where
     );
 
     match status {
-        Err(err @ napi::Status::PendingException) => {
+        Err(err @ napi::Status::PENDING_EXCEPTION) => {
             drop(Box::from_raw(data));
 
             return Err(err);

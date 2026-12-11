@@ -62,8 +62,8 @@ where
             let mut len = 0;
 
             match sys::get_array_length(env, v, &mut len) {
-                Err(sys::Status::PendingException) => return Err(Throw::new()),
-                Err(sys::Status::ArrayExpected) => return Ok(Err(ArrayError::array())),
+                Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
+                Err(sys::Status::ARRAY_EXPECTED) => return Ok(Err(ArrayError::array())),
                 res => res.unwrap(),
             }
 
@@ -76,7 +76,7 @@ where
                     let mut item = MaybeUninit::uninit();
 
                     match sys::get_element(env, v, i, item.as_mut_ptr()) {
-                        Err(sys::Status::PendingException) => return Err(Throw::new()),
+                        Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
                         res => res.unwrap(),
                     }
 
@@ -109,7 +109,7 @@ where
             let mut arr = MaybeUninit::uninit();
 
             match sys::create_array_with_length(env, len, arr.as_mut_ptr()) {
-                Err(sys::Status::PendingException) => return Err(Throw::new()),
+                Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
                 res => res.unwrap(),
             }
 
@@ -124,7 +124,7 @@ where
 
             unsafe {
                 match sys::set_element(env, arr, i, item) {
-                    Err(sys::Status::PendingException) => return Err(Throw::new()),
+                    Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
                     res => res.unwrap(),
                 }
             }

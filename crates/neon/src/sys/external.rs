@@ -35,7 +35,7 @@ pub unsafe fn deref<T: 'static>(env: Env, local: Local) -> Option<*const T> {
     let result = result.assume_init();
 
     // Ensure we have an external
-    if result != napi::ValueType::External {
+    if result != napi::ValueType::EXTERNAL {
         return None;
     }
 

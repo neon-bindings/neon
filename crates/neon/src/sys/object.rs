@@ -15,7 +15,7 @@ pub unsafe fn freeze(env: Env, obj: Local) -> Result<(), napi::Status> {
     let status = napi::object_freeze(env, obj);
     debug_assert!(matches!(
         status,
-        Ok(()) | Err(napi::Status::PendingException | napi::Status::GenericFailure)
+        Ok(()) | Err(napi::Status::PENDING_EXCEPTION | napi::Status::GENERIC_FAILURE)
     ));
     status
 }
@@ -39,7 +39,7 @@ pub unsafe fn get_own_property_names(out: &mut Local, env: Env, object: Local) -
         napi::KeyConversion::NumbersToStrings,
         property_names.as_mut_ptr(),
     ) {
-        Err(napi::Status::PendingException) => return false,
+        Err(napi::Status::PENDING_EXCEPTION) => return false,
         status => status.unwrap(),
     }
 
@@ -82,13 +82,13 @@ pub unsafe fn get_string(
     // Not using `crate::string::new()` because it requires a _reference_ to a Local,
     // while we only have uninitialized memory.
     match napi::create_string_utf8(env, key as *const _, len as usize, key_val.as_mut_ptr()) {
-        Err(napi::Status::PendingException) => return false,
+        Err(napi::Status::PENDING_EXCEPTION) => return false,
         status => status.unwrap(),
     }
 
     // Not using napi_get_named_property() because the `key` may not be null terminated.
     match napi::get_property(env, object, key_val.assume_init(), out as *mut _) {
-        Err(napi::Status::PendingException) => return false,
+        Err(napi::Status::PENDING_EXCEPTION) => return false,
         status => status.unwrap(),
     }
 
@@ -114,7 +114,7 @@ pub unsafe fn set_string(
     *out = true;
 
     match napi::create_string_utf8(env, key as *const _, len as usize, key_val.as_mut_ptr()) {
-        Err(napi::Status::PendingException) => {
+        Err(napi::Status::PENDING_EXCEPTION) => {
             *out = false;
             return false;
         }
@@ -122,7 +122,7 @@ pub unsafe fn set_string(
     }
 
     match napi::set_property(env, object, key_val.assume_init(), val) {
-        Err(napi::Status::PendingException) => {
+        Err(napi::Status::PENDING_EXCEPTION) => {
             *out = false;
             return false;
         }

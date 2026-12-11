@@ -21,7 +21,7 @@ pub unsafe fn uninitialized(env: Env, len: usize) -> Result<(Local, *mut u8), na
     let status = napi::create_buffer(env, len, bytes.as_mut_ptr(), buf.as_mut_ptr());
 
     match status {
-        Err(err @ napi::Status::PendingException) => return Err(err),
+        Err(err @ napi::Status::PENDING_EXCEPTION) => return Err(err),
         status => status.unwrap(),
     };
 
