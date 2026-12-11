@@ -223,41 +223,135 @@ impl std::fmt::Debug for Status {
     }
 }
 
-#[allow(dead_code)]
-#[repr(u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[repr(transparent)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(docsrs, doc(cfg(feature = "napi-6")))]
 /// [`napi_valuetype`](https://nodejs.org/api/n-api.html#napi_valuetype)
-pub enum ValueType {
-    Undefined = 0,
-    Null = 1,
-    Boolean = 2,
-    Number = 3,
-    String = 4,
-    Symbol = 5,
-    Object = 6,
-    Function = 7,
-    External = 8,
-    BigInt = 9,
-}
+///
+/// Node-API may return a value type that is not one of the associated constants.
+pub struct ValueType(u32);
 
 #[allow(dead_code)]
-#[repr(u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+impl ValueType {
+    pub const UNDEFINED: Self = Self(0);
+    pub const NULL: Self = Self(1);
+    pub const BOOLEAN: Self = Self(2);
+    pub const NUMBER: Self = Self(3);
+    pub const STRING: Self = Self(4);
+    pub const SYMBOL: Self = Self(5);
+    pub const OBJECT: Self = Self(6);
+    pub const FUNCTION: Self = Self(7);
+    pub const EXTERNAL: Self = Self(8);
+    pub const BIGINT: Self = Self(9);
+}
+
+// `ValueType` was previously an `enum`. These aliases keep the variant names
+// working as paths and patterns.
+#[doc(hidden)]
+#[allow(dead_code, non_upper_case_globals)]
+impl ValueType {
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::UNDEFINED` instead.")]
+    pub const Undefined: Self = Self::UNDEFINED;
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::NULL` instead.")]
+    pub const Null: Self = Self::NULL;
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::BOOLEAN` instead.")]
+    pub const Boolean: Self = Self::BOOLEAN;
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::NUMBER` instead.")]
+    pub const Number: Self = Self::NUMBER;
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::STRING` instead.")]
+    pub const String: Self = Self::STRING;
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::SYMBOL` instead.")]
+    pub const Symbol: Self = Self::SYMBOL;
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::OBJECT` instead.")]
+    pub const Object: Self = Self::OBJECT;
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::FUNCTION` instead.")]
+    pub const Function: Self = Self::FUNCTION;
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::EXTERNAL` instead.")]
+    pub const External: Self = Self::EXTERNAL;
+    #[deprecated(since = "1.2.0", note = "Use `ValueType::BIGINT` instead.")]
+    pub const BigInt: Self = Self::BIGINT;
+}
+
+// Known value types are formatted as they were when `ValueType` was an `enum`
+impl std::fmt::Debug for ValueType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match *self {
+            Self::UNDEFINED => "Undefined",
+            Self::NULL => "Null",
+            Self::BOOLEAN => "Boolean",
+            Self::NUMBER => "Number",
+            Self::STRING => "String",
+            Self::SYMBOL => "Symbol",
+            Self::OBJECT => "Object",
+            Self::FUNCTION => "Function",
+            Self::EXTERNAL => "External",
+            Self::BIGINT => "BigInt",
+            Self(value_type) => return f.debug_tuple("ValueType").field(&value_type).finish(),
+        };
+
+        f.write_str(name)
+    }
+}
+
+#[repr(transparent)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(docsrs, doc(cfg(feature = "napi-1")))]
 /// [`napi_typedarray_type`](https://nodejs.org/api/n-api.html#napi_typedarray_type)
-pub enum TypedArrayType {
-    I8 = 0,
-    U8 = 1,
-    U8Clamped = 2,
-    I16 = 3,
-    U16 = 4,
-    I32 = 5,
-    U32 = 6,
-    F32 = 7,
-    F64 = 8,
-    I64 = 9,
-    U64 = 10,
+///
+/// Node-API may return a typed array type that is not one of the associated constants.
+pub struct TypedArrayType(u32);
+
+#[allow(dead_code)]
+impl TypedArrayType {
+    pub const I8: Self = Self(0);
+    pub const U8: Self = Self(1);
+    pub const U8_CLAMPED: Self = Self(2);
+    pub const I16: Self = Self(3);
+    pub const U16: Self = Self(4);
+    pub const I32: Self = Self(5);
+    pub const U32: Self = Self(6);
+    pub const F32: Self = Self(7);
+    pub const F64: Self = Self(8);
+    pub const I64: Self = Self(9);
+    pub const U64: Self = Self(10);
+    pub const F16: Self = Self(11);
+}
+
+// `TypedArrayType` was previously an `enum`. The other variant names were
+// already upper snake case and are unchanged.
+#[doc(hidden)]
+#[allow(dead_code, non_upper_case_globals)]
+impl TypedArrayType {
+    #[deprecated(since = "1.2.0", note = "Use `TypedArrayType::U8_CLAMPED` instead.")]
+    pub const U8Clamped: Self = Self::U8_CLAMPED;
+}
+
+// Known types are formatted as they were when `TypedArrayType` was an `enum`
+impl std::fmt::Debug for TypedArrayType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match *self {
+            Self::I8 => "I8",
+            Self::U8 => "U8",
+            Self::U8_CLAMPED => "U8Clamped",
+            Self::I16 => "I16",
+            Self::U16 => "U16",
+            Self::I32 => "I32",
+            Self::U32 => "U32",
+            Self::F32 => "F32",
+            Self::F64 => "F64",
+            Self::I64 => "I64",
+            Self::U64 => "U64",
+            Self::F16 => "F16",
+            Self(typed_array_type) => {
+                return f
+                    .debug_tuple("TypedArrayType")
+                    .field(&typed_array_type)
+                    .finish()
+            }
+        };
+
+        f.write_str(name)
+    }
 }
 
 #[allow(dead_code)]
