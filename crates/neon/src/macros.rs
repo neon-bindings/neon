@@ -37,9 +37,10 @@
 ///
 /// ## Constructor
 ///
-/// Classes must have exactly one constructor method named `new`. The constructor takes
-/// the class parameters and returns `Self`. Constructor arguments can be any type that
-/// implements [`TryFromJs`](crate::types::extract::TryFromJs).
+/// A class's JavaScript constructor is defined by a method named `new` in the
+/// `#[neon::class]` block. It takes the constructor's arguments and returns `Self`, and
+/// its arguments can be any type that implements
+/// [`TryFromJs`](crate::types::extract::TryFromJs).
 ///
 /// ```
 /// # use neon::prelude::*;
@@ -56,6 +57,73 @@
 ///     }
 /// }
 /// ```
+///
+/// ### Private constructors
+///
+/// Some classes should only be constructed by Rust, because an instance is only
+/// valid if Rust created it: a login session, or a handle tied to a parent object.
+/// For these, leave `new` out of the `#[neon::class]` block. JavaScript can still use
+/// instances and check them with `instanceof`, but calling the constructor from
+/// JavaScript throws a `TypeError`. Instances that Rust returns don't go through a
+/// constructor: Neon wraps the existing Rust value.
+///
+/// Rust code can still have a constructor of its own. A type can have more than one
+/// `impl` block, and only the block marked `#[neon::class]` is exposed to JavaScript,
+/// so define the constructor in a separate block. Since JavaScript never calls it, its
+/// arguments don't need to implement [`TryFromJs`](crate::types::extract::TryFromJs):
+///
+/// ```
+/// # use neon::prelude::*;
+/// pub struct Credentials {
+///     user: String,
+/// }
+///
+/// pub struct Session {
+///     user: String,
+/// }
+///
+/// // A Rust-only constructor, in an `impl` block that isn't exposed to JavaScript.
+/// impl Session {
+///     pub fn new(credentials: Credentials) -> Self {
+///         Self { user: credentials.user }
+///     }
+/// }
+///
+/// // The class's JavaScript interface. With no `new` here, JavaScript can't
+/// // construct a `Session`.
+/// #[neon::class]
+/// impl Session {
+///     pub fn user(&self) -> String {
+///         self.user.clone()
+///     }
+/// }
+///
+/// // The only way to get a `Session` from JavaScript.
+/// #[neon::export]
+/// fn login(user: String) -> Session {
+///     Session::new(Credentials { user })
+/// }
+/// ```
+///
+/// #### Classes vs. boxes
+///
+/// A class whose block has no `new`, even an empty one (`#[neon::class] impl Query {}`),
+/// is a good alternative to returning an opaque [`JsBox`](crate::types::JsBox) when
+/// JavaScript should treat a Rust value as a named type. Neon checks the Rust type of
+/// both at runtime, but JavaScript sees them differently:
+///
+/// - **A class is a type JavaScript can test.** `query instanceof Query` works, and
+///   narrows the type in TypeScript. Every boxed value is the same kind of anonymous
+///   object.
+/// - **A class has a name you choose.** It appears in the console and debugger as
+///   `Query {}`, and in the generated TypeScript as `class Query`. A box appears as
+///   `[External: …]`, and its TypeScript type is generated from the Rust type, such as
+///   `BoxedArcQuery`.
+/// - **A class can grow.** You can add methods later without changing how it's passed
+///   around.
+///
+/// A box is still a fine choice for a handle that JavaScript only passes back to Rust
+/// and never inspects.
 ///
 /// ## Methods
 ///
@@ -348,6 +416,11 @@
 /// }
 /// ```
 ///
+/// A method name can be any string, since JavaScript allows any string as a
+/// property name. It's a compile error for two methods to have the same name,
+/// or for a method to be named `constructor` or `__proto__` (either would
+/// replace part of the class itself).
+///
 /// #### Fallible Methods
 ///
 /// Methods can return `Result` types to throw JavaScript exceptions, just like
@@ -593,6 +666,9 @@
 ///     }
 /// }
 /// ```
+///
+/// The class name must be a valid JavaScript identifier, since it names the
+/// class in the generated JavaScript. The export name can be any string.
 ///
 /// ## Error Handling
 ///

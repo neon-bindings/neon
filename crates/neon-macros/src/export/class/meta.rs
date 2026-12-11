@@ -4,9 +4,11 @@ use syn::parse::{Parse, ParseStream};
 #[derive(Default)]
 pub(crate) struct Meta {
     /// Name for the JavaScript class itself (used in class definition)
-    pub class_name: Option<String>,
+    pub class_name: Option<syn::LitStr>,
     /// Name for the module export binding
-    pub export_name: Option<String>,
+    pub export_name: Option<syn::LitStr>,
+    /// Skip emitting TypeScript metadata for this class
+    pub ts_skip: bool,
 }
 
 impl Parse for Meta {
@@ -35,7 +37,13 @@ impl Parse for Meta {
                     "name" => {
                         content.parse::<syn::Token![=]>()?;
                         let name_value: syn::LitStr = content.parse()?;
-                        meta.class_name = Some(name_value.value());
+                        meta.class_name = Some(name_value);
+                    }
+                    "ts_skip" => {
+                        meta.ts_skip = true;
+                    }
+                    "ts_no_constructor" => {
+                        return Err(syn::Error::new(name_token.span(), "`ts_no_constructor` was removed; to keep JavaScript from constructing the class, move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript"));
                     }
                     _ => {
                         return Err(syn::Error::new(
@@ -62,7 +70,13 @@ impl Parse for Meta {
                     "name" => {
                         input.parse::<syn::Token![=]>()?;
                         let name_value: syn::LitStr = input.parse()?;
-                        meta.export_name = Some(name_value.value());
+                        meta.export_name = Some(name_value);
+                    }
+                    "ts_skip" => {
+                        meta.ts_skip = true;
+                    }
+                    "ts_no_constructor" => {
+                        return Err(syn::Error::new(name_token.span(), "`ts_no_constructor` was removed; to keep JavaScript from constructing the class, move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript"));
                     }
                     _ => {
                         return Err(syn::Error::new(

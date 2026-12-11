@@ -900,4 +900,37 @@ describe("constructor features", function () {
       assert.strictEqual(config.count(), 1000);
     });
   });
+
+  describe("private constructor", function () {
+    const { PrivateToken, makePrivateToken, readPrivateToken } = addon;
+
+    it("constructs instances from Rust", () => {
+      const token = makePrivateToken(42);
+      assert.ok(token instanceof PrivateToken);
+      assert.strictEqual(token.value(), 42);
+      assert.strictEqual(readPrivateToken(token), 42);
+    });
+
+    it("throws when constructed from JavaScript", () => {
+      const message = "PrivateToken cannot be constructed from JavaScript";
+      assert.throws(() => new PrivateToken(), TypeError, message);
+      assert.throws(() => new PrivateToken(42), TypeError, message);
+
+      // A subclass reaches the same constructor through `super()`.
+      class Sub extends PrivateToken {}
+      assert.throws(() => new Sub(), TypeError, message);
+    });
+
+    it("works with no Rust constructor function at all", () => {
+      const { PrivateMarker, makePrivateMarker } = addon;
+      const marker = makePrivateMarker("hello");
+      assert.ok(marker instanceof PrivateMarker);
+      assert.strictEqual(marker.label(), "hello");
+      assert.throws(
+        () => new PrivateMarker(),
+        TypeError,
+        "PrivateMarker cannot be constructed from JavaScript"
+      );
+    });
+  });
 });
