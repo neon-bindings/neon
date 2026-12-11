@@ -1,0 +1,5 @@
+error: `ts_skip` isn't supported on the constructor; to keep JavaScript from constructing the class, use `#[neon(private)]`, which also declares a private constructor in TypeScript
+ --> tests/fail/class-ts-skip-constructor.rs:7:8
+  |
+7 |     fn new() -> Self {
+  |        ^^^

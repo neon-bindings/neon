@@ -421,28 +421,18 @@ fn ts_handle_string_return<'cx>(
     Ok(cx.string("hi"))
 }
 
-// Class with ts_no_constructor: emits class declaration without constructor.
-pub struct NoCtor;
+// A class only Rust constructs: `#[neon(private)]` makes JavaScript's
+// constructor throw, so it's declared `private constructor();`. Its `new` takes
+// a type with no JavaScript conversion.
+pub struct PrivateCtorSeed;
 
-#[neon::export(class, ts_no_constructor)]
-impl NoCtor {
-    pub fn new() -> Self {
-        NoCtor
-    }
-
-    pub fn ping(&self) -> String {
-        "pong".into()
-    }
-}
-
-// Class where the constructor itself is marked ts_skip.
-pub struct CtorSkipped;
+pub struct PrivateCtor;
 
 #[neon::export(class)]
-impl CtorSkipped {
-    #[neon(ts_skip)]
-    pub fn new() -> Self {
-        CtorSkipped
+impl PrivateCtor {
+    #[neon(private)]
+    pub fn new(_seed: PrivateCtorSeed) -> Self {
+        PrivateCtor
     }
 
     pub fn ping(&self) -> String {
@@ -450,8 +440,14 @@ impl CtorSkipped {
     }
 }
 
-// Bare `#[neon::class]`es take the class-level TypeScript options. (Neither is
-// exported by Neon, so both are declared without `export`.)
+#[neon::export]
+fn ts_make_private_ctor() -> PrivateCtor {
+    PrivateCtor::new(PrivateCtorSeed)
+}
+
+// Bare `#[neon::class]`es take `ts_skip`, and a private constructor (here, the
+// bodiless marker form) works the same way. (Neither is exported by Neon, so
+// both are declared without `export`.)
 #[derive(Clone)]
 pub struct BareSkipped;
 
@@ -463,19 +459,18 @@ impl BareSkipped {
 }
 
 #[derive(Clone)]
-pub struct BareNoCtor;
+pub struct BarePrivateCtor;
 
-#[neon::class(ts_no_constructor)]
-impl BareNoCtor {
-    pub fn new() -> Self {
-        BareNoCtor
-    }
+#[neon::class]
+impl BarePrivateCtor {
+    #[neon(private)]
+    fn new();
 }
 
 // Refer to both, so they'd be declared if they weren't skipped.
 #[neon::export]
-fn ts_bare_classes(_skipped: BareSkipped) -> BareNoCtor {
-    BareNoCtor
+fn ts_bare_classes(_skipped: BareSkipped) -> BarePrivateCtor {
+    BarePrivateCtor
 }
 
 #[neon::export]

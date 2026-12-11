@@ -9,8 +9,6 @@ pub(crate) struct Meta {
     pub export_name: Option<syn::LitStr>,
     /// Skip emitting TypeScript metadata for this class
     pub ts_skip: bool,
-    /// Omit the constructor from the generated TypeScript class declaration
-    pub ts_no_constructor: bool,
 }
 
 impl Parse for Meta {
@@ -45,7 +43,7 @@ impl Parse for Meta {
                         meta.ts_skip = true;
                     }
                     "ts_no_constructor" => {
-                        meta.ts_no_constructor = true;
+                        return Err(syn::Error::new(name_token.span(), "`ts_no_constructor` was replaced by `#[neon(private)]` on `fn new`, which also makes the constructor throw when called from JavaScript"));
                     }
                     _ => {
                         return Err(syn::Error::new(
@@ -78,7 +76,7 @@ impl Parse for Meta {
                         meta.ts_skip = true;
                     }
                     "ts_no_constructor" => {
-                        meta.ts_no_constructor = true;
+                        return Err(syn::Error::new(name_token.span(), "`ts_no_constructor` was replaced by `#[neon(private)]` on `fn new`, which also makes the constructor throw when called from JavaScript"));
                     }
                     _ => {
                         return Err(syn::Error::new(

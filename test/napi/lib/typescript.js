@@ -711,59 +711,49 @@ describe("TypeScript declaration generation", () => {
   });
 
   // A class with no declared constructor gets an implicit *public*
-  // `constructor()` in TypeScript, so a hidden constructor is declared private.
+  // `constructor()` in TypeScript, so a private constructor is declared
+  // private rather than omitted.
 
-  it("ts_no_constructor declares a private constructor", () => {
-    const match = declarations.match(
-      /export declare class NoCtor \{([\s\S]*?)\}/
-    );
-    assert.ok(match, "Expected NoCtor class declaration");
-    assert.ok(
-      match[1].includes("  private constructor();"),
-      `Expected a private constructor, got:\n${match[1]}`
-    );
-    assert.ok(
-      match[1].includes("ping("),
-      `Expected ping method preserved, got:\n${match[1]}`
-    );
+  it("declares a #[neon(private)] constructor private", () => {
+    for (const name of ["PrivateCtor", "PrivateToken", "PrivateMarker"]) {
+      const match = declarations.match(
+        new RegExp(`export declare class ${name} \\{([\\s\\S]*?)\\}`)
+      );
+      assert.ok(match, `Expected ${name} class declaration`);
+      assert.ok(
+        match[1].startsWith("\n  private constructor();\n"),
+        `Expected only a private constructor, got:\n${match[1]}`
+      );
+    }
+    // It matches the runtime: instances come from Rust, and JavaScript can't
+    // construct one.
+    const instance = addon.tsMakePrivateCtor();
+    assert.ok(instance instanceof addon.PrivateCtor);
+    assert.strictEqual(instance.ping(), "pong");
+    assert.throws(() => new addon.PrivateCtor(), TypeError);
   });
 
-  it("takes ts_skip and ts_no_constructor on a bare class", () => {
+  it("takes ts_skip and a private constructor on a bare class", () => {
     assert.ok(
       !declarations.includes("BareSkipped"),
       `Expected BareSkipped to be skipped, got:\n${declarations}`
     );
     assert.ok(
       declarations.includes(
-        "export declare function tsBareClasses(_skipped: unknown): BareNoCtor;"
+        "export declare function tsBareClasses(_skipped: unknown): BarePrivateCtor;"
       ),
       `Expected the skipped class referenced as unknown, got:\n${declarations}`
     );
     const match = declarations.match(
-      /^declare class BareNoCtor \{([\s\S]*?)\}/m
+      /^declare class BarePrivateCtor \{([\s\S]*?)\}/m
     );
     assert.ok(
       match,
-      `Expected a non-exported BareNoCtor, got:\n${declarations}`
+      `Expected a non-exported BarePrivateCtor, got:\n${declarations}`
     );
     assert.ok(
       match[1].includes("  private constructor();"),
       `Expected a private constructor, got:\n${match[1]}`
-    );
-  });
-
-  it("ts_skip on fn new declares a private constructor", () => {
-    const match = declarations.match(
-      /export declare class CtorSkipped \{([\s\S]*?)\}/
-    );
-    assert.ok(match, "Expected CtorSkipped class declaration");
-    assert.ok(
-      match[1].includes("  private constructor();"),
-      `Expected a private constructor, got:\n${match[1]}`
-    );
-    assert.ok(
-      match[1].includes("ping("),
-      `Expected ping method preserved, got:\n${match[1]}`
     );
   });
 
@@ -1052,6 +1042,13 @@ describe("TypeScript declaration generation", () => {
     assert.ok(
       errors && errors.includes("TS2459"),
       `Expected Point to be unexported (TS2459), got:\n${errors}`
+    );
+    const ctorErrors = tsc({
+      "forge.ts": 'import { PrivateCtor } from "./index";\nnew PrivateCtor();',
+    });
+    assert.ok(
+      ctorErrors && ctorErrors.includes("TS2673"),
+      `Expected PrivateCtor's constructor to be private (TS2673), got:\n${ctorErrors}`
     );
   });
 });

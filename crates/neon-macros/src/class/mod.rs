@@ -871,17 +871,14 @@ pub(crate) fn class(
             options.ts_skip = true;
             Ok(())
         } else if meta.path.is_ident("ts_no_constructor") {
-            options.ts_no_constructor = true;
-            Ok(())
+            Err(meta.error("`ts_no_constructor` was replaced by `#[neon(private)]` on `fn new`, which also makes the constructor throw when called from JavaScript"))
         } else if meta.path.is_ident("name") {
             Err(meta.error(
                 "`#[neon::class]` doesn't export the class, so it has no name to set; \
                  use `#[neon::export(class(name = \"...\"))]` to export a renamed class",
             ))
         } else {
-            Err(meta.error(
-                "unsupported `#[neon::class]` argument; expected `ts_skip` or `ts_no_constructor`",
-            ))
+            Err(meta.error("unsupported `#[neon::class]` argument; expected `ts_skip`"))
         }
     });
     syn::parse_macro_input!(attr with parser);
@@ -896,7 +893,6 @@ pub(crate) struct ClassOptions {
     /// `#[neon::export(class)]` (which may differ from the class name).
     pub export_name: Option<String>,
     pub ts_skip: bool,
-    pub ts_no_constructor: bool,
 }
 
 pub(crate) fn class_with_options(
@@ -908,7 +904,6 @@ pub(crate) fn class_with_options(
         custom_class_name,
         export_name,
         ts_skip,
-        ts_no_constructor,
     } = options;
     let mut impl_block = syn::parse_macro_input!(item as syn::ItemImpl);
 
@@ -986,6 +981,19 @@ pub(crate) fn class_with_options(
                 return syn::Error::new_spanned(
                     &ctor.sig,
                     "Constructors cannot use #[neon(this)] attribute",
+                )
+                .to_compile_error()
+                .into();
+            }
+
+            // Hiding a constructor JavaScript can still call would make the
+            // declarations stricter than the runtime; `private` does both.
+            if meta.ts_skip {
+                return syn::Error::new_spanned(
+                    &ctor.sig.ident,
+                    "`ts_skip` isn't supported on the constructor; to keep JavaScript from \
+                     constructing the class, use `#[neon(private)]`, which also declares a \
+                     private constructor in TypeScript",
                 )
                 .to_compile_error()
                 .into();
@@ -1590,7 +1598,6 @@ pub(crate) fn class_with_options(
             &method_metas,
             &consts,
             ts_skip,
-            ts_no_constructor,
         )
     } else {
         proc_macro2::TokenStream::new()
@@ -1622,7 +1629,6 @@ fn generate_ts_class_metadata(
     method_metas: &[meta::Meta],
     consts: &[syn::ImplItemConst],
     ts_skip_class_meta: bool,
-    class_ts_no_constructor: bool,
 ) -> TokenStream {
     use crate::ts::{literal, unit_return, Position};
 
@@ -1647,7 +1653,7 @@ fn generate_ts_class_metadata(
 
     // --- Constructor params ---
     let ctor_tokens = match (constructor, ctor_meta) {
-        (Some(ctor), Some(ctor_meta)) if !class_ts_no_constructor && !ctor_meta.ts_skip => {
+        (Some(ctor), Some(ctor_meta)) if ctor_meta.private.is_none() => {
             let has_context = check_constructor_context(ctor_meta, &ctor.sig).unwrap_or(false);
             let skip = if has_context { 1 } else { 0 };
 
@@ -1777,10 +1783,9 @@ fn generate_ts_class_metadata(
         })
         .collect();
 
-    // `ts_no_constructor` and `ts_skip` on `fn new` hide the constructor; declare
-    // it private rather than omitting it (which would mean a public one).
-    let private_constructor =
-        class_ts_no_constructor || ctor_meta.is_some_and(|ctor_meta| ctor_meta.ts_skip);
+    // A `#[neon(private)]` constructor throws when called from JavaScript, so
+    // it's declared private, rather than omitted (which would mean a public one).
+    let private_constructor = ctor_meta.is_some_and(|ctor_meta| ctor_meta.private.is_some());
 
     let export_name_tokens = match export_name {
         Some(name) => quote::quote!(Some(#name)),

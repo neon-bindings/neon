@@ -525,10 +525,29 @@ by name. To export a class with exact declarations, use `#[neon::export(class)]`
 Because a `.d.ts` module implicitly exports every top-level declaration unless it
 contains an export statement, the generated file always ends with `export {};`.
 
-A bare class takes the class-level TypeScript options, `#[neon::class(ts_skip)]` and
-`#[neon::class(ts_no_constructor)]`, and rejects any other argument. Like every
-`ts_*` option, they're accepted whether or not the `typescript` feature is on, so
-turning the feature off never breaks a build.
+A bare class takes the class-level TypeScript option, `#[neon::class(ts_skip)]`, and
+rejects any other argument. Like every `ts_*` option, it's accepted whether or not
+the `typescript` feature is on, so turning the feature off never breaks a build.
+
+**Private constructors.** Some classes should only be constructed by Rust, because
+an instance is only valid if Rust created it (a login session, or a handle tied to a
+parent object, like a `Searcher` from `index.searcher()`). Rust-returned instances
+never go through `new`: the class macro creates them with a separate internal
+constructor and wraps the existing Rust value. Marking the constructor
+`#[neon(private)]` makes the JavaScript-callable constructor throw a `TypeError`,
+and lifts the requirement that `new`'s parameters implement `TryFromJs`, since
+JavaScript never calls it. If Rust never calls it either (it builds instances with
+struct syntax), the constructor can be declared without a body,
+`#[neon(private)] fn new();`, as a marker the macro removes. That leaves no unused
+function for the `dead_code` lint to flag, without silencing the lint for a
+constructor that has a body. The class is declared `private constructor();`, which
+matches the runtime: the type can be named and checked with `instanceof`, but
+`new Session()` is a TS2673 error. (Omitting the constructor from the declaration
+would be wrong: TypeScript would assume an implicit public `constructor()`, and
+`new Session()` would type-check and then throw.) This replaces an earlier
+TypeScript-only `ts_no_constructor` option, which declared a private constructor
+while JavaScript could still call the real one, and `ts_skip` on `fn new`, which did
+the same; both are now compile errors that point to `#[neon(private)]`.
 
 A class instance crosses the boundary through the class's own bare conversions, so
 the class macro implements `TsFromJs` and `TsIntoJs` for the class type, both
@@ -642,21 +661,16 @@ needs it can wrap the flat output themselves.
 The codegen handles common cases; a few per-item overrides cover the ragged edges:
 
 - `#[neon(ts_skip)]` — exclude an item from the `.d.ts`. Works on functions,
-  classes, methods, static properties, and the `fn new` constructor (which is then
-  declared `private constructor();`, as with `ts_no_constructor`). Skipping a
-  class omits its `declare class`, so other exports that use the class declare it
-  as `unknown`.
+  classes, methods, and static properties. Skipping a class omits its
+  `declare class`, so other exports that use the class declare it as `unknown`. (To
+  hide a constructor, make it `#[neon(private)]`; see
+  [Class exports](#class-exports).)
 - `#[neon::export(ts_returns = "...")]` (also on methods) — override the inferred
   return type with a literal TS string (e.g. for a type Neon can't infer). It's the
   declared return type exactly as written, so an async or task export writes the
   `Promise<…>` itself.
 - `#[neon(ts_type = "...")]` on an individual function/method parameter — override
   that parameter's inferred type.
-- `#[neon::export(class, ts_no_constructor)]` (or `#[neon::class(ts_no_constructor)]`)
-  — declare the class's constructor as
-  `private constructor();`, for classes only constructed via factory methods
-  elsewhere. (Omitting the constructor instead would make TypeScript assume an
-  implicit public `constructor()`.)
 
 A deliberate `unknown` is written with these overrides (`ts_returns = "unknown"`),
 which keeps it distinguishable from a type Neon simply couldn't describe.
