@@ -245,7 +245,7 @@ fn is_null_or_undefined<V>(cx: &mut Cx, v: Handle<V>) -> NeonResult<bool>
 where
     V: Value,
 {
-    let mut ty = sys::ValueType::Object;
+    let mut ty = sys::ValueType::OBJECT;
 
     unsafe {
         match sys::typeof_value(cx.env().to_raw(), v.to_local(), &mut ty) {
@@ -256,6 +256,6 @@ where
 
     Ok(matches!(
         ty,
-        sys::ValueType::Undefined | sys::ValueType::Null,
+        sys::ValueType::UNDEFINED | sys::ValueType::NULL,
     ))
 }
