@@ -421,20 +421,22 @@ fn ts_handle_string_return<'cx>(
     Ok(cx.string("hi"))
 }
 
-// A class only Rust constructs: `#[neon(private)]` makes JavaScript's
-// constructor throw, so it's declared `private constructor();`. Its `new` takes
-// a type with no JavaScript conversion.
+// A class only Rust constructs: its `#[neon::class]` block has no `new`, so
+// JavaScript's constructor throws, and it's declared `private constructor();`.
+// Rust's constructor, in a separate `impl` block, takes a type with no
+// JavaScript conversion.
 pub struct PrivateCtorSeed;
 
 pub struct PrivateCtor;
 
-#[neon::export(class)]
 impl PrivateCtor {
-    #[neon(private)]
     pub fn new(_seed: PrivateCtorSeed) -> Self {
         PrivateCtor
     }
+}
 
+#[neon::export(class)]
+impl PrivateCtor {
     pub fn ping(&self) -> String {
         "pong".into()
     }
@@ -445,9 +447,9 @@ fn ts_make_private_ctor() -> PrivateCtor {
     PrivateCtor::new(PrivateCtorSeed)
 }
 
-// Bare `#[neon::class]`es take `ts_skip`, and a private constructor (here, the
-// bodiless marker form) works the same way. (Neither is exported by Neon, so
-// both are declared without `export`.)
+// Bare `#[neon::class]`es take `ts_skip`, and a private constructor (no `new`
+// in the class block) works the same way. (Neither is exported by Neon, so both
+// are declared without `export`.)
 #[derive(Clone)]
 pub struct BareSkipped;
 
@@ -462,10 +464,7 @@ impl BareSkipped {
 pub struct BarePrivateCtor;
 
 #[neon::class]
-impl BarePrivateCtor {
-    #[neon(private)]
-    fn new();
-}
+impl BarePrivateCtor {}
 
 // Refer to both, so they'd be declared if they weren't skipped.
 #[neon::export]

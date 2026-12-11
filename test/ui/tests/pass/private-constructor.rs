@@ -1,38 +1,38 @@
-// Private constructors: one with a body, whose parameters needn't implement
-// `TryFromJs`, and a bodiless marker for a class Rust builds another way. With
-// `deny(dead_code)`, nothing generated for either may be unused.
+// A class whose `#[neon::class]` block has no `new` can't be constructed from
+// JavaScript. Rust's own constructor goes in a separate `impl` block, so it
+// isn't exposed, and its arguments needn't implement `TryFromJs`. With
+// `deny(dead_code)`, nothing generated may be unused.
 #![deny(dead_code)]
 
 struct NotFromJs;
 
 #[derive(Clone)]
-struct WithBody;
+struct WithRustConstructor;
 
-#[neon::export(class)]
-impl WithBody {
-    #[neon(private)]
+impl WithRustConstructor {
     fn new(_seed: NotFromJs) -> Self {
-        WithBody
+        WithRustConstructor
     }
 }
 
+#[neon::export(class)]
+impl WithRustConstructor {}
+
+// No constructor function at all: Rust builds it with struct syntax.
 #[derive(Clone)]
-struct Marker;
+struct NoConstructor;
 
 #[neon::export(class)]
-impl Marker {
-    #[neon(private)]
-    fn new();
+impl NoConstructor {}
+
+#[neon::export]
+fn make_with_rust_constructor() -> WithRustConstructor {
+    WithRustConstructor::new(NotFromJs)
 }
 
 #[neon::export]
-fn make_with_body() -> WithBody {
-    WithBody::new(NotFromJs)
-}
-
-#[neon::export]
-fn make_marker() -> Marker {
-    Marker
+fn make_no_constructor() -> NoConstructor {
+    NoConstructor
 }
 
 fn main() {}

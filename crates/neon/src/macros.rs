@@ -37,10 +37,10 @@
 ///
 /// ## Constructor
 ///
-/// Classes must have exactly one constructor method named `new`. The constructor takes
-/// the class parameters and returns `Self`. Constructor arguments can be any type that
-/// implements [`TryFromJs`](crate::types::extract::TryFromJs) (any type at all for a
-/// [private constructor](#private-constructors)).
+/// A class's JavaScript constructor is defined by a method named `new` in the
+/// `#[neon::class]` block. It takes the constructor's arguments and returns `Self`, and
+/// its arguments can be any type that implements
+/// [`TryFromJs`](crate::types::extract::TryFromJs).
 ///
 /// ```
 /// # use neon::prelude::*;
@@ -62,11 +62,15 @@
 ///
 /// Some classes should only be constructed by Rust, because an instance is only
 /// valid if Rust created it: a login session, or a handle tied to a parent object.
-/// Mark the constructor `#[neon(private)]`. JavaScript can still use instances and
-/// check them with `instanceof`, but calling the constructor from JavaScript throws a
-/// `TypeError`. Instances returned from Rust don't go through `new`, so a private
-/// constructor isn't called from JavaScript at all, and its arguments don't need to
-/// implement [`TryFromJs`](crate::types::extract::TryFromJs).
+/// For these, leave `new` out of the `#[neon::class]` block. JavaScript can still use
+/// instances and check them with `instanceof`, but calling the constructor from
+/// JavaScript throws a `TypeError`. Instances that Rust returns don't go through a
+/// constructor: Neon wraps the existing Rust value.
+///
+/// Rust code can still have a constructor of its own. A type can have more than one
+/// `impl` block, and only the block marked `#[neon::class]` is exposed to JavaScript,
+/// so define the constructor in a separate block. Since JavaScript never calls it, its
+/// arguments don't need to implement [`TryFromJs`](crate::types::extract::TryFromJs):
 ///
 /// ```
 /// # use neon::prelude::*;
@@ -74,18 +78,21 @@
 ///     user: String,
 /// }
 ///
-/// #[derive(Clone)]
 /// pub struct Session {
 ///     user: String,
 /// }
 ///
-/// #[neon::class]
+/// // A Rust-only constructor, in an `impl` block that isn't exposed to JavaScript.
 /// impl Session {
-///     #[neon(private)]
 ///     pub fn new(credentials: Credentials) -> Self {
 ///         Self { user: credentials.user }
 ///     }
+/// }
 ///
+/// // The class's JavaScript interface. With no `new` here, JavaScript can't
+/// // construct a `Session`.
+/// #[neon::class]
+/// impl Session {
 ///     pub fn user(&self) -> String {
 ///         self.user.clone()
 ///     }
@@ -95,32 +102,6 @@
 /// #[neon::export]
 /// fn login(user: String) -> Session {
 ///     Session::new(Credentials { user })
-/// }
-/// ```
-///
-/// If Rust never calls the constructor, because it builds instances another way,
-/// declare it without a body. It's then only a marker, and the macro removes it:
-///
-/// ```
-/// # use neon::prelude::*;
-/// #[derive(Clone)]
-/// pub struct Token {
-///     id: u32,
-/// }
-///
-/// #[neon::class]
-/// impl Token {
-///     #[neon(private)]
-///     fn new();
-///
-///     pub fn id(&self) -> u32 {
-///         self.id
-///     }
-/// }
-///
-/// #[neon::export]
-/// fn issue_token(id: u32) -> Token {
-///     Token { id }
 /// }
 /// ```
 ///

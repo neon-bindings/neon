@@ -1,5 +1,0 @@
-error: a constructor without a body must be `#[neon(private)]`, since there's nothing for JavaScript to call
- --> tests/fail/class-bodiless-constructor-not-private.rs:6:8
-  |
-6 |     fn new();
-  |        ^^^

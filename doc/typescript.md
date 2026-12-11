@@ -531,23 +531,32 @@ the `typescript` feature is on, so turning the feature off never breaks a build.
 
 **Private constructors.** Some classes should only be constructed by Rust, because
 an instance is only valid if Rust created it (a login session, or a handle tied to a
-parent object, like a `Searcher` from `index.searcher()`). Rust-returned instances
-never go through `new`: the class macro creates them with a separate internal
-constructor and wraps the existing Rust value. Marking the constructor
-`#[neon(private)]` makes the JavaScript-callable constructor throw a `TypeError`,
-and lifts the requirement that `new`'s parameters implement `TryFromJs`, since
-JavaScript never calls it. If Rust never calls it either (it builds instances with
-struct syntax), the constructor can be declared without a body,
-`#[neon(private)] fn new();`, as a marker the macro removes. That leaves no unused
-function for the `dead_code` lint to flag, without silencing the lint for a
-constructor that has a body. The class is declared `private constructor();`, which
-matches the runtime: the type can be named and checked with `instanceof`, but
-`new Session()` is a TS2673 error. (Omitting the constructor from the declaration
-would be wrong: TypeScript would assume an implicit public `constructor()`, and
-`new Session()` would type-check and then throw.) This replaces an earlier
-TypeScript-only `ts_no_constructor` option, which declared a private constructor
-while JavaScript could still call the real one, and `ts_skip` on `fn new`, which did
-the same; both are now compile errors that point to `#[neon(private)]`.
+parent object, like a `Searcher` from `index.searcher()`). The rule is that the
+`#[neon::class]` block is exactly what JavaScript sees: a `new` in it is a public
+constructor, whose arguments must implement `TryFromJs`; with no `new` in it,
+JavaScript can't construct the class, and its constructor throws a `TypeError`.
+Rust-returned instances never go through a constructor: the class macro creates them
+with a separate internal constructor and wraps the existing Rust value. Rust code
+that needs a constructor of its own defines it in a separate, ordinary `impl` block,
+where it isn't exposed to JavaScript, its arguments needn't implement `TryFromJs`,
+and it's linted like any other Rust function. Such a class is declared
+`private constructor();`, which matches the runtime: the type can be named and
+checked with `instanceof`, but `new Session()` is a TS2673 error. (Omitting the
+constructor from the declaration would be wrong: TypeScript would assume an implicit
+public `constructor()`, and `new Session()` would type-check and then throw.)
+
+*Why not an attribute.* An earlier revision marked a Rust-only constructor with
+`#[neon(private)]` on `fn new`, plus a bodiless `#[neon(private)] fn new();` for a
+class Rust builds with struct syntax, so that no unused function was generated.
+Both worked, but nobody would guess them; keeping `new` out of the class block uses
+nothing but ordinary Rust. That also retired the class macro's fallback for a class
+with no `new`, a public constructor that called `Default::default()`: a class that
+wants a public nullary constructor now writes `fn new() -> Self { Self::default() }`.
+(That's a runtime change for classes written against `1.2.0-alpha.0`, which shipped
+the fallback: they still compile, but their constructors now throw.) The earlier
+TypeScript-only `ts_no_constructor` option and `ts_skip` on `fn new`, which declared a
+constructor private while JavaScript could still call it, are compile errors that
+explain the rule.
 
 A class instance crosses the boundary through the class's own bare conversions, so
 the class macro implements `TsFromJs` and `TsIntoJs` for the class type, both
@@ -663,7 +672,7 @@ The codegen handles common cases; a few per-item overrides cover the ragged edge
 - `#[neon(ts_skip)]` — exclude an item from the `.d.ts`. Works on functions,
   classes, methods, and static properties. Skipping a class omits its
   `declare class`, so other exports that use the class declare it as `unknown`. (To
-  hide a constructor, make it `#[neon(private)]`; see
+  hide a constructor, leave `new` out of the `#[neon::class]` block; see
   [Class exports](#class-exports).)
 - `#[neon::export(ts_returns = "...")]` (also on methods) — override the inferred
   return type with a literal TS string (e.g. for a type Neon can't infer). It's the

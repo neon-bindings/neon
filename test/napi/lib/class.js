@@ -921,7 +921,7 @@ describe("constructor features", function () {
       assert.throws(() => new Sub(), TypeError, message);
     });
 
-    it("supports a bodiless `fn new();` marker", () => {
+    it("works with no Rust constructor function at all", () => {
       const { PrivateMarker, makePrivateMarker } = addon;
       const marker = makePrivateMarker("hello");
       assert.ok(marker instanceof PrivateMarker);

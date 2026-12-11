@@ -43,7 +43,7 @@ impl Parse for Meta {
                         meta.ts_skip = true;
                     }
                     "ts_no_constructor" => {
-                        return Err(syn::Error::new(name_token.span(), "`ts_no_constructor` was replaced by `#[neon(private)]` on `fn new`, which also makes the constructor throw when called from JavaScript"));
+                        return Err(syn::Error::new(name_token.span(), "`ts_no_constructor` was removed; to keep JavaScript from constructing the class, move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript"));
                     }
                     _ => {
                         return Err(syn::Error::new(
@@ -76,7 +76,7 @@ impl Parse for Meta {
                         meta.ts_skip = true;
                     }
                     "ts_no_constructor" => {
-                        return Err(syn::Error::new(name_token.span(), "`ts_no_constructor` was replaced by `#[neon(private)]` on `fn new`, which also makes the constructor throw when called from JavaScript"));
+                        return Err(syn::Error::new(name_token.span(), "`ts_no_constructor` was removed; to keep JavaScript from constructing the class, move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript"));
                     }
                     _ => {
                         return Err(syn::Error::new(

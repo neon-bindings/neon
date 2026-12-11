@@ -157,6 +157,10 @@ pub struct StringBuffer {
 
 #[neon::class]
 impl StringBuffer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     pub fn push(&mut self, s: String) {
         self.buffer.push_str(&s);
     }
@@ -576,9 +580,10 @@ impl Expando {
     }
 }
 
-// A class only Rust can construct. Its `new` takes a type JavaScript can't
-// produce (and that doesn't implement `TryFromJs`); instances come from
-// `make_private_token`.
+// A class only Rust can construct: its `#[neon::class]` block has no `new`, so
+// JavaScript's constructor throws. Rust's own constructor is in a separate
+// `impl` block, so it isn't exposed to JavaScript, and its argument needn't
+// implement `TryFromJs`. Instances come from `make_private_token`.
 pub struct TokenSecret(u32);
 
 #[derive(Clone)]
@@ -586,13 +591,14 @@ pub struct PrivateToken {
     secret: u32,
 }
 
-#[neon::export(class)]
 impl PrivateToken {
-    #[neon(private)]
     pub fn new(secret: TokenSecret) -> Self {
         Self { secret: secret.0 }
     }
+}
 
+#[neon::export(class)]
+impl PrivateToken {
     pub fn value(&self) -> u32 {
         self.secret
     }
@@ -608,8 +614,8 @@ fn read_private_token(token: PrivateToken) -> u32 {
     token.secret
 }
 
-// A bodiless private constructor: a marker for a class Rust builds without a
-// constructor function.
+// A class with no constructor function at all: Rust builds instances with
+// struct syntax, and JavaScript can't construct one.
 #[derive(Clone)]
 pub struct PrivateMarker {
     label: String,
@@ -617,9 +623,6 @@ pub struct PrivateMarker {
 
 #[neon::export(class)]
 impl PrivateMarker {
-    #[neon(private)]
-    fn new();
-
     pub fn label(&self) -> String {
         self.label.clone()
     }

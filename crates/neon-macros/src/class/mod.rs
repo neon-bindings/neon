@@ -2,15 +2,12 @@ mod meta;
 
 use super::name::{is_valid_js_identifier, replace_self_in_type};
 use proc_macro2::TokenStream;
-use syn::{spanned::Spanned, Ident, ImplItemFn, Type};
+use syn::{spanned::Spanned, Ident, ImplItemFn};
 
 struct ClassItems {
     consts: Vec<syn::ImplItemConst>,
     fns: Vec<syn::ImplItemFn>,
     constructor: Option<syn::ImplItemFn>,
-    /// The constructor was declared without a body (`fn new();`), as a marker
-    /// that only Rust constructs the class.
-    bodiless_constructor: bool,
     has_finalizer: bool,
 }
 
@@ -779,46 +776,10 @@ fn group_class_items(items: Vec<syn::ImplItem>) -> Result<ClassItems, syn::Error
     let mut consts = Vec::new();
     let mut fns = Vec::new();
     let mut constructor = None;
-    let mut bodiless_constructor = false;
     let mut has_finalizer = false;
 
     for item in items {
         match item {
-            // A function without a body isn't valid in an inherent `impl`, so
-            // syn leaves it unparsed. `fn new();` is the marker for a private
-            // constructor that Rust never calls; the macro removes it.
-            syn::ImplItem::Verbatim(tokens)
-                if syn::parse2::<syn::ForeignItemFn>(tokens.clone()).is_ok() =>
-            {
-                let f = syn::parse2::<syn::ForeignItemFn>(tokens)?;
-                let span = f.sig.ident.span();
-                if f.sig.ident != "new" {
-                    let msg = "only the constructor can be declared without a body, as \
-                               `#[neon(private)] fn new();`";
-                    return Err(syn::Error::new(span, msg));
-                }
-                if !f.sig.inputs.is_empty()
-                    || !matches!(f.sig.output, syn::ReturnType::Default)
-                    || !f.sig.generics.params.is_empty()
-                    || !matches!(f.vis, syn::Visibility::Inherited)
-                {
-                    let msg = "a constructor without a body is only a marker, so it's written \
-                               exactly `fn new();`, with no parameters, return type, or visibility";
-                    return Err(syn::Error::new(span, msg));
-                }
-                if constructor.is_some() {
-                    let msg = "Only one `new` constructor is allowed in a class.";
-                    return Err(syn::Error::new(span, msg));
-                }
-                constructor = Some(syn::ImplItemFn {
-                    attrs: f.attrs,
-                    vis: syn::Visibility::Inherited,
-                    defaultness: None,
-                    sig: f.sig,
-                    block: syn::parse_quote!({}),
-                });
-                bodiless_constructor = true;
-            }
             syn::ImplItem::Const(c) => consts.push(c),
             syn::ImplItem::Fn(f) => {
                 // Check if the function is a constructor
@@ -853,7 +814,6 @@ fn group_class_items(items: Vec<syn::ImplItem>) -> Result<ClassItems, syn::Error
         consts,
         fns,
         constructor,
-        bodiless_constructor,
         has_finalizer,
     })
 }
@@ -871,7 +831,10 @@ pub(crate) fn class(
             options.ts_skip = true;
             Ok(())
         } else if meta.path.is_ident("ts_no_constructor") {
-            Err(meta.error("`ts_no_constructor` was replaced by `#[neon(private)]` on `fn new`, which also makes the constructor throw when called from JavaScript"))
+            Err(meta.error(
+                "`ts_no_constructor` was removed; to keep JavaScript from constructing the class, \
+                 move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript",
+            ))
         } else if meta.path.is_ident("name") {
             Err(meta.error(
                 "`#[neon::class]` doesn't export the class, so it has no name to set; \
@@ -929,7 +892,6 @@ pub(crate) fn class_with_options(
         consts,
         fns,
         constructor,
-        bodiless_constructor,
         has_finalizer,
     } = match group_class_items(items.clone()) {
         Ok(items) => items,
@@ -987,49 +949,12 @@ pub(crate) fn class_with_options(
             }
 
             // Hiding a constructor JavaScript can still call would make the
-            // declarations stricter than the runtime; `private` does both.
+            // declarations stricter than the runtime.
             if meta.ts_skip {
                 return syn::Error::new_spanned(
                     &ctor.sig.ident,
                     "`ts_skip` isn't supported on the constructor; to keep JavaScript from \
-                     constructing the class, use `#[neon(private)]`, which also declares a \
-                     private constructor in TypeScript",
-                )
-                .to_compile_error()
-                .into();
-            }
-
-            // A private constructor is never called from JavaScript, so the
-            // attributes that describe its JavaScript call don't apply.
-            if let Some(span) = meta.private {
-                let conflict = if meta.json {
-                    Some("json")
-                } else if meta.context {
-                    Some("context")
-                } else if meta.name.is_some() {
-                    Some("name")
-                } else {
-                    None
-                };
-                if let Some(conflict) = conflict {
-                    return syn::Error::new(
-                        span,
-                        format!(
-                            "`private` can't be combined with `{conflict}`: a private constructor \
-                             is only called from Rust, never from JavaScript"
-                        ),
-                    )
-                    .to_compile_error()
-                    .into();
-                }
-            }
-
-            // `fn new();` has nothing for JavaScript to call.
-            if bodiless_constructor && meta.private.is_none() {
-                return syn::Error::new_spanned(
-                    &ctor.sig.ident,
-                    "a constructor without a body must be `#[neon(private)]`, since there's \
-                     nothing for JavaScript to call",
+                     constructing the class, move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript",
                 )
                 .to_compile_error()
                 .into();
@@ -1082,32 +1007,6 @@ pub(crate) fn class_with_options(
         }
     };
 
-    let ctor_infers: Vec<Type> = match &constructor {
-        Some(ImplItemFn { sig, .. }) => sig
-            .inputs
-            .iter()
-            .map(|_| {
-                Type::Infer(syn::TypeInfer {
-                    underscore_token: Default::default(),
-                })
-            })
-            .collect::<Vec<_>>(),
-        None => {
-            vec![]
-        }
-    };
-
-    // A private constructor can only be called from Rust. JavaScript's
-    // constructor takes no parameters and throws (see `ctor_wrapper_impl`).
-    let private_constructor = ctor_meta
-        .as_ref()
-        .is_some_and(|meta| meta.private.is_some());
-    let ctor_params = if private_constructor {
-        Vec::new()
-    } else {
-        ctor_params
-    };
-
     let ctor_param_list = ctor_params.join(", ");
     let ctor_arg_list = format!(
         "{}{}",
@@ -1152,12 +1051,6 @@ pub(crate) fn class_with_options(
                 _ => {}
             }
         }
-        if let Some(span) = parsed.private {
-            return syn::Error::new(span, "`private` is only supported on the `new` constructor")
-                .to_compile_error()
-                .into();
-        }
-
         let js_name = match parsed.name.clone() {
             Some(name) => name.value(),
             None => crate::name::to_camel_case(&fn_name),
@@ -1345,12 +1238,6 @@ pub(crate) fn class_with_options(
 "#
     );
 
-    let make_new: TokenStream = if constructor.is_some() {
-        quote::quote! { #class_ident::new }
-    } else {
-        quote::quote! { <Self as ::std::default::Default>::default }
-    };
-
     // Generate method wrappers based on their metadata
     let method_wrappers: Vec<TokenStream> = fns
         .iter()
@@ -1360,30 +1247,22 @@ pub(crate) fn class_with_options(
 
     // Generate constructor wrapper implementation
     let ctor_wrapper_impl = match (&constructor, &ctor_meta) {
-        // A private constructor isn't called from JavaScript, so `new` is never
-        // referenced here and its parameters needn't implement `TryFromJs`.
-        // Instances come from Rust, through the internal constructor.
-        _ if private_constructor => {
-            let message = format!("{class_name} cannot be constructed from JavaScript");
-            quote::quote! {
-                let result: neon::result::JsResult<neon::types::JsUndefined> =
-                    neon::context::Context::throw_type_error(&mut cx, #message);
-                result
-            }
-        }
         (Some(ctor), Some(meta)) => {
             match generate_constructor_wrapper(meta, &class_ident, &ctor.sig, &ctor_locals) {
                 Ok(wrapper) => wrapper,
                 Err(err) => return err.into_compile_error().into(),
             }
         }
+        // With no `new` in the class block, JavaScript can't construct the
+        // class: its constructor throws. Instances come from Rust, through the
+        // internal constructor (see `TryIntoJs`), and Rust's own constructor,
+        // if any, lives in a separate `impl` block.
         _ => {
-            // Default constructor without metadata
+            let message = format!("{class_name} cannot be constructed from JavaScript");
             quote::quote! {
-                let (this, #(#ctor_locals,)*): (Handle<JsObject>, #(#ctor_infers),*) = cx.args()?;
-                let instance = #make_new(#(#ctor_locals),*);
-                neon::object::wrap(&mut cx, this, std::cell::RefCell::new(instance))?.or_throw(&mut cx)?;
-                Ok(cx.undefined())
+                let result: neon::result::JsResult<neon::types::JsUndefined> =
+                    neon::context::Context::throw_type_error(&mut cx, #message);
+                result
             }
         }
     };
@@ -1547,13 +1426,6 @@ pub(crate) fn class_with_options(
         }
     };
 
-    // Remove a bodiless `fn new();` marker: it isn't valid Rust in an inherent
-    // `impl`, and there's nothing to emit. (Any other unparsed item was already
-    // rejected by `group_class_items`.)
-    impl_block
-        .items
-        .retain(|item| !matches!(item, syn::ImplItem::Verbatim(_)));
-
     // Remove #[neon(...)] attributes from methods, their parameters, and const
     // items in the impl block. (They've already been read from `fns`,
     // `constructor`, and `consts`, which are separate copies.)
@@ -1653,7 +1525,7 @@ fn generate_ts_class_metadata(
 
     // --- Constructor params ---
     let ctor_tokens = match (constructor, ctor_meta) {
-        (Some(ctor), Some(ctor_meta)) if ctor_meta.private.is_none() => {
+        (Some(ctor), Some(ctor_meta)) => {
             let has_context = check_constructor_context(ctor_meta, &ctor.sig).unwrap_or(false);
             let skip = if has_context { 1 } else { 0 };
 
@@ -1783,9 +1655,9 @@ fn generate_ts_class_metadata(
         })
         .collect();
 
-    // A `#[neon(private)]` constructor throws when called from JavaScript, so
-    // it's declared private, rather than omitted (which would mean a public one).
-    let private_constructor = ctor_meta.is_some_and(|ctor_meta| ctor_meta.private.is_some());
+    // With no `new` in the class block, JavaScript's constructor throws, so it's
+    // declared private, rather than omitted (which would mean a public one).
+    let private_constructor = constructor.is_none();
 
     let export_name_tokens = match export_name {
         Some(name) => quote::quote!(Some(#name)),

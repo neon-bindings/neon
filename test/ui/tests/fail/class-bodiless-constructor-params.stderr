@@ -1,5 +1,0 @@
-error: a constructor without a body is only a marker, so it's written exactly `fn new();`, with no parameters, return type, or visibility
- --> tests/fail/class-bodiless-constructor-params.rs:7:8
-  |
-7 |     fn new(seed: u32);
-  |        ^^^

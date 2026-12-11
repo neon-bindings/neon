@@ -502,15 +502,10 @@ describe("TypeScript declaration generation", () => {
     );
   });
 
-  it("generates class with no constructor for Default types", () => {
+  it("declares a nullary constructor", () => {
     assert.ok(
-      /^declare class StringBuffer \{/m.test(declarations),
-      `Expected StringBuffer class, got:\n${declarations}`
-    );
-    // StringBuffer uses Default, no constructor
-    assert.ok(
-      !declarations.includes("declare class StringBuffer {\n  constructor"),
-      `Expected no constructor for StringBuffer, got:\n${declarations}`
+      declarations.includes("declare class StringBuffer {\n  constructor();"),
+      `Expected StringBuffer with a nullary constructor, got:\n${declarations}`
     );
   });
 
@@ -710,11 +705,11 @@ describe("TypeScript declaration generation", () => {
     );
   });
 
-  // A class with no declared constructor gets an implicit *public*
-  // `constructor()` in TypeScript, so a private constructor is declared
-  // private rather than omitted.
+  // A class whose `#[neon::class]` block has no `new` can't be constructed from
+  // JavaScript. A class with no declared constructor gets an implicit *public*
+  // `constructor()` in TypeScript, so it's declared private rather than omitted.
 
-  it("declares a #[neon(private)] constructor private", () => {
+  it("declares a private constructor for a class block with no `new`", () => {
     for (const name of ["PrivateCtor", "PrivateToken", "PrivateMarker"]) {
       const match = declarations.match(
         new RegExp(`export declare class ${name} \\{([\\s\\S]*?)\\}`)

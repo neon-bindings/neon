@@ -5,8 +5,6 @@ pub(crate) struct Meta {
     pub(super) json: bool,
     pub(super) context: bool,
     pub(super) this: bool,
-    /// `#[neon(private)]` on `fn new`: only Rust constructs the class.
-    pub(super) private: Option<proc_macro2::Span>,
     pub(super) ts_skip: bool,
     pub(super) ts_returns: Option<String>,
 }
@@ -99,8 +97,10 @@ impl syn::parse::Parser for Parser {
             }
 
             if meta.path.is_ident("private") {
-                attr.private = Some(syn::spanned::Spanned::span(&meta.path));
-                return Ok(());
+                return Err(meta.error(
+                    "`#[neon(private)]` was removed; to keep JavaScript from constructing the \
+                     class, move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript",
+                ));
             }
 
             if meta.path.is_ident("async") {

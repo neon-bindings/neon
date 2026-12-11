@@ -3,13 +3,9 @@ struct Example;
 
 #[neon::class]
 impl Example {
+    #[neon(private)]
     fn new() -> Self {
         Example
-    }
-
-    #[neon(private)]
-    fn secret(&self) -> f64 {
-        1.0
     }
 }
 
