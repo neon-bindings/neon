@@ -105,6 +105,26 @@
 /// }
 /// ```
 ///
+/// #### Classes vs. boxes
+///
+/// A class whose block has no `new`, even an empty one (`#[neon::class] impl Query {}`),
+/// is a good alternative to returning an opaque [`JsBox`](crate::types::JsBox) when
+/// JavaScript should treat a Rust value as a named type. Neon checks the Rust type of
+/// both at runtime, but JavaScript sees them differently:
+///
+/// - **A class is a type JavaScript can test.** `query instanceof Query` works, and
+///   narrows the type in TypeScript. Every boxed value is the same kind of anonymous
+///   object.
+/// - **A class has a name you choose.** It appears in the console and debugger as
+///   `Query {}`, and in the generated TypeScript as `class Query`. A box appears as
+///   `[External: …]`, and its TypeScript type is generated from the Rust type, such as
+///   `BoxedArcQuery`.
+/// - **A class can grow.** You can add methods later without changing how it's passed
+///   around.
+///
+/// A box is still a fine choice for a handle that JavaScript only passes back to Rust
+/// and never inspects.
+///
 /// ## Methods
 ///
 /// Class methods can have either `&self` or `&mut self` as their first parameter.
