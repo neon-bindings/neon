@@ -95,34 +95,132 @@ pub type ThreadsafeFunctionCallJs = Option<
     unsafe extern "C" fn(env: Env, js_callback: Value, context: *mut c_void, data: *mut c_void),
 >;
 
-#[allow(dead_code)]
-#[repr(u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[repr(transparent)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(docsrs, doc(cfg(feature = "napi-1")))]
 /// [`napi_status`](https://nodejs.org/api/n-api.html#napi_status)
-pub enum Status {
-    Ok = 0,
-    InvalidArg = 1,
-    ObjectExpected = 2,
-    StringExpected = 3,
-    NameExpected = 4,
-    FunctionExpected = 5,
-    NumberExpected = 6,
-    BooleanExpected = 7,
-    ArrayExpected = 8,
-    GenericFailure = 9,
-    PendingException = 10,
-    Cancelled = 11,
-    EscapeCalledTwice = 12,
-    HandleScopeMismatch = 13,
-    CallbackScopeMismatch = 14,
-    QueueFull = 15,
-    Closing = 16,
-    BigintExpected = 17,
-    DateExpected = 18,
-    ArraybufferExpected = 19,
-    DetachableArraybufferExpected = 20,
-    WouldDeadlock = 21,
+///
+/// Node-API may return a status that is not one of the associated constants.
+pub struct Status(u32);
+
+#[allow(dead_code)]
+impl Status {
+    pub const OK: Self = Self(0);
+    pub const INVALID_ARG: Self = Self(1);
+    pub const OBJECT_EXPECTED: Self = Self(2);
+    pub const STRING_EXPECTED: Self = Self(3);
+    pub const NAME_EXPECTED: Self = Self(4);
+    pub const FUNCTION_EXPECTED: Self = Self(5);
+    pub const NUMBER_EXPECTED: Self = Self(6);
+    pub const BOOLEAN_EXPECTED: Self = Self(7);
+    pub const ARRAY_EXPECTED: Self = Self(8);
+    pub const GENERIC_FAILURE: Self = Self(9);
+    pub const PENDING_EXCEPTION: Self = Self(10);
+    pub const CANCELLED: Self = Self(11);
+    pub const ESCAPE_CALLED_TWICE: Self = Self(12);
+    pub const HANDLE_SCOPE_MISMATCH: Self = Self(13);
+    pub const CALLBACK_SCOPE_MISMATCH: Self = Self(14);
+    pub const QUEUE_FULL: Self = Self(15);
+    pub const CLOSING: Self = Self(16);
+    pub const BIGINT_EXPECTED: Self = Self(17);
+    pub const DATE_EXPECTED: Self = Self(18);
+    pub const ARRAYBUFFER_EXPECTED: Self = Self(19);
+    pub const DETACHABLE_ARRAYBUFFER_EXPECTED: Self = Self(20);
+    pub const WOULD_DEADLOCK: Self = Self(21);
+    pub const NO_EXTERNAL_BUFFERS_ALLOWED: Self = Self(22);
+    pub const CANNOT_RUN_JS: Self = Self(23);
+}
+
+// `Status` was previously an `enum`. These aliases keep the variant names
+// working as paths and patterns.
+#[doc(hidden)]
+#[allow(dead_code, non_upper_case_globals)]
+impl Status {
+    #[deprecated(since = "1.2.0", note = "Use `Status::OK` instead.")]
+    pub const Ok: Self = Self::OK;
+    #[deprecated(since = "1.2.0", note = "Use `Status::INVALID_ARG` instead.")]
+    pub const InvalidArg: Self = Self::INVALID_ARG;
+    #[deprecated(since = "1.2.0", note = "Use `Status::OBJECT_EXPECTED` instead.")]
+    pub const ObjectExpected: Self = Self::OBJECT_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::STRING_EXPECTED` instead.")]
+    pub const StringExpected: Self = Self::STRING_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::NAME_EXPECTED` instead.")]
+    pub const NameExpected: Self = Self::NAME_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::FUNCTION_EXPECTED` instead.")]
+    pub const FunctionExpected: Self = Self::FUNCTION_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::NUMBER_EXPECTED` instead.")]
+    pub const NumberExpected: Self = Self::NUMBER_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::BOOLEAN_EXPECTED` instead.")]
+    pub const BooleanExpected: Self = Self::BOOLEAN_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::ARRAY_EXPECTED` instead.")]
+    pub const ArrayExpected: Self = Self::ARRAY_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::GENERIC_FAILURE` instead.")]
+    pub const GenericFailure: Self = Self::GENERIC_FAILURE;
+    #[deprecated(since = "1.2.0", note = "Use `Status::PENDING_EXCEPTION` instead.")]
+    pub const PendingException: Self = Self::PENDING_EXCEPTION;
+    #[deprecated(since = "1.2.0", note = "Use `Status::CANCELLED` instead.")]
+    pub const Cancelled: Self = Self::CANCELLED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::ESCAPE_CALLED_TWICE` instead.")]
+    pub const EscapeCalledTwice: Self = Self::ESCAPE_CALLED_TWICE;
+    #[deprecated(since = "1.2.0", note = "Use `Status::HANDLE_SCOPE_MISMATCH` instead.")]
+    pub const HandleScopeMismatch: Self = Self::HANDLE_SCOPE_MISMATCH;
+    #[deprecated(
+        since = "1.2.0",
+        note = "Use `Status::CALLBACK_SCOPE_MISMATCH` instead."
+    )]
+    pub const CallbackScopeMismatch: Self = Self::CALLBACK_SCOPE_MISMATCH;
+    #[deprecated(since = "1.2.0", note = "Use `Status::QUEUE_FULL` instead.")]
+    pub const QueueFull: Self = Self::QUEUE_FULL;
+    #[deprecated(since = "1.2.0", note = "Use `Status::CLOSING` instead.")]
+    pub const Closing: Self = Self::CLOSING;
+    #[deprecated(since = "1.2.0", note = "Use `Status::BIGINT_EXPECTED` instead.")]
+    pub const BigintExpected: Self = Self::BIGINT_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::DATE_EXPECTED` instead.")]
+    pub const DateExpected: Self = Self::DATE_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::ARRAYBUFFER_EXPECTED` instead.")]
+    pub const ArraybufferExpected: Self = Self::ARRAYBUFFER_EXPECTED;
+    #[deprecated(
+        since = "1.2.0",
+        note = "Use `Status::DETACHABLE_ARRAYBUFFER_EXPECTED` instead."
+    )]
+    pub const DetachableArraybufferExpected: Self = Self::DETACHABLE_ARRAYBUFFER_EXPECTED;
+    #[deprecated(since = "1.2.0", note = "Use `Status::WOULD_DEADLOCK` instead.")]
+    pub const WouldDeadlock: Self = Self::WOULD_DEADLOCK;
+}
+
+// Known statuses are formatted as they were when `Status` was an `enum`
+impl std::fmt::Debug for Status {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match *self {
+            Self::OK => "Ok",
+            Self::INVALID_ARG => "InvalidArg",
+            Self::OBJECT_EXPECTED => "ObjectExpected",
+            Self::STRING_EXPECTED => "StringExpected",
+            Self::NAME_EXPECTED => "NameExpected",
+            Self::FUNCTION_EXPECTED => "FunctionExpected",
+            Self::NUMBER_EXPECTED => "NumberExpected",
+            Self::BOOLEAN_EXPECTED => "BooleanExpected",
+            Self::ARRAY_EXPECTED => "ArrayExpected",
+            Self::GENERIC_FAILURE => "GenericFailure",
+            Self::PENDING_EXCEPTION => "PendingException",
+            Self::CANCELLED => "Cancelled",
+            Self::ESCAPE_CALLED_TWICE => "EscapeCalledTwice",
+            Self::HANDLE_SCOPE_MISMATCH => "HandleScopeMismatch",
+            Self::CALLBACK_SCOPE_MISMATCH => "CallbackScopeMismatch",
+            Self::QUEUE_FULL => "QueueFull",
+            Self::CLOSING => "Closing",
+            Self::BIGINT_EXPECTED => "BigintExpected",
+            Self::DATE_EXPECTED => "DateExpected",
+            Self::ARRAYBUFFER_EXPECTED => "ArraybufferExpected",
+            Self::DETACHABLE_ARRAYBUFFER_EXPECTED => "DetachableArraybufferExpected",
+            Self::WOULD_DEADLOCK => "WouldDeadlock",
+            Self::NO_EXTERNAL_BUFFERS_ALLOWED => "NoExternalBuffersAllowed",
+            Self::CANNOT_RUN_JS => "CannotRunJs",
+            Self(status) => return f.debug_tuple("Status").field(&status).finish(),
+        };
+
+        f.write_str(name)
+    }
 }
 
 #[allow(dead_code)]
