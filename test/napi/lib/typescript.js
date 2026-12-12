@@ -504,7 +504,9 @@ describe("TypeScript declaration generation", () => {
 
   it("declares a nullary constructor", () => {
     assert.ok(
-      declarations.includes("declare class StringBuffer {\n  constructor();"),
+      declarations.includes(
+        "declare class StringBuffer {\n  private readonly [__neon_tag]: unknown;\n  constructor();"
+      ),
       `Expected StringBuffer with a nullary constructor, got:\n${declarations}`
     );
   });
@@ -716,7 +718,9 @@ describe("TypeScript declaration generation", () => {
       );
       assert.ok(match, `Expected ${name} class declaration`);
       assert.ok(
-        match[1].startsWith("\n  private constructor();\n"),
+        match[1].startsWith(
+          "\n  private readonly [__neon_tag]: unknown;\n  private constructor();\n"
+        ),
         `Expected only a private constructor, got:\n${match[1]}`
       );
     }
@@ -1060,5 +1064,43 @@ describe("TypeScript declaration generation", () => {
       ctorErrors && ctorErrors.includes("TS2673"),
       `Expected PrivateCtor's constructor to be private (TS2673), got:\n${ctorErrors}`
     );
+    // Classes are nominal: a look-alike object isn't an instance.
+    const lookalikeErrors = tsc({
+      "lookalike.ts": [
+        'import { readPrivateToken } from "./index";',
+        "readPrivateToken({ value: () => 42 });",
+      ].join("\n"),
+    });
+    assert.ok(
+      lookalikeErrors && lookalikeErrors.includes("TS2345"),
+      `Expected a look-alike object to be rejected (TS2345), got:\n${lookalikeErrors}`
+    );
+    // The brand symbol isn't an export.
+    const tagErrors = tsc({
+      "tag.ts": 'import { __neon_tag } from "./index";',
+    });
+    assert.ok(
+      tagErrors && tagErrors.includes("TS2459"),
+      `Expected __neon_tag to be unexported (TS2459), got:\n${tagErrors}`
+    );
+  });
+
+  it("brands every class, with a symbol that isn't exported", () => {
+    const classes = [
+      ...declarations.matchAll(/^(?:export )?declare class (\w+) \{\n(.*)$/gm),
+    ];
+    assert.ok(classes.length > 1, "Expected several class declarations");
+    for (const [, name, firstMember] of classes) {
+      assert.strictEqual(
+        firstMember,
+        "  private readonly [__neon_tag]: unknown;",
+        `Expected ${name} to start with the brand`
+      );
+    }
+    assert.ok(
+      /^declare const __neon_tag: unique symbol;$/m.test(declarations),
+      `Expected a non-exported __neon_tag, got:\n${declarations}`
+    );
+    assert.ok(!declarations.includes("export declare const __neon_tag"));
   });
 });

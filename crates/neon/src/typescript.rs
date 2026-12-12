@@ -837,6 +837,14 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                     format!("declare class {} {{\n", class.name)
                 };
 
+                // Make the class nominal. TypeScript classes are compared
+                // structurally, so without this a plain object with the same
+                // methods would type-check as an instance, though Neon rejects
+                // it at runtime. Private members make classes compatible only
+                // with themselves (each declaration's is distinct), and a
+                // symbol key can't collide with a method name.
+                s.push_str("  private readonly [__neon_tag]: unknown;\n");
+
                 // Constructor. A class with no declared constructor gets an
                 // implicit public `constructor()` in TypeScript, so a hidden
                 // constructor must be declared private.
@@ -918,17 +926,19 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
     }
     decls.retain(|key, _| !key.starts_with('!'));
 
+    // Box brands and class declarations both use the `__neon_tag` symbol.
     let has_opaque = decls.keys().any(|k| k.starts_with("Boxed"));
+    let needs_tag = has_opaque || !classes.is_empty();
     for (name, decl) in &decls {
         let what = format!("type `{name}`");
         let space = decl_space(decl);
         locals.declare(name, space, what.clone());
         exports.declare(name, space, what);
     }
-    if has_opaque {
+    if needs_tag {
+        // Declared only within the file: the addon has no such export.
         let what = "Neon's `__neon_tag` brand symbol".to_string();
-        locals.declare("__neon_tag", Space::Value, what.clone());
-        exports.declare("__neon_tag", Space::Value, what);
+        locals.declare("__neon_tag", Space::Value, what);
     }
 
     // Report each set of colliding items once, under its export name if it
@@ -967,10 +977,11 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
         output.push_str("/// <reference types=\"node\" />\n");
     }
 
-    // Emit the branding symbol if we have any opaque types
-    if has_opaque {
+    // The brand symbol for box brands and classes. It isn't exported (the
+    // addon has no such export), but declarations in the file can use it.
+    if needs_tag {
         output.push('\n');
-        output.push_str("export declare const __neon_tag: unique symbol;\n");
+        output.push_str("declare const __neon_tag: unique symbol;\n");
     }
 
     // Emit type declarations
