@@ -409,6 +409,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "tokio",
+ "unicode-ident",
  "widestring",
 ]
 
@@ -419,6 +420,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.101",
+ "unicode-ident",
 ]
 
 [[package]]

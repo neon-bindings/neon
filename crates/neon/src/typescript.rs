@@ -1184,13 +1184,18 @@ const RESERVED_WORDS: &[&str] = &[
 ];
 
 /// Whether `name` is an *IdentifierName*: usable as a property name or in an
-/// export specifier, though possibly a reserved word.
+/// export specifier, though possibly a reserved word. ECMAScript identifiers
+/// follow Unicode's identifier rules (UAX #31) plus `$`, `_`, and the
+/// zero-width (non-)joiner; `char::is_alphanumeric` would also accept
+/// characters like `²`.
 fn is_identifier_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
-        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+        .is_some_and(|c| c == '$' || c == '_' || unicode_ident::is_xid_start(c))
+        && chars.all(|c| {
+            c == '$' || c == '\u{200C}' || c == '\u{200D}' || unicode_ident::is_xid_continue(c)
+        })
 }
 
 /// Whether `name` can be used as a binding name (an identifier that isn't a
@@ -1709,6 +1714,16 @@ mod tests {
             decls.get("BoxedArcDatabase").map(String::as_str),
             Some("interface BoxedArcDatabase { readonly [__neon_tag]: 'Arc<Database>' }")
         );
+    }
+
+    #[test]
+    fn identifier_names_follow_unicode_rules() {
+        assert!(is_identifier_name("Café"));
+        assert!(is_identifier_name("$_x1"));
+        assert!(is_identifier_name("delete"), "reserved words are identifier names");
+        assert!(!is_identifier_name("Foo²"));
+        assert_eq!(property_name("Foo²"), "\"Foo²\"");
+        assert!(export_function("Foo²", "(): void;").starts_with("// neon: omitted"));
     }
 
     #[test]

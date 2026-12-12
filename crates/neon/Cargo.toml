@@ -37,6 +37,7 @@ aquamarine = { version = "0.3.2", optional = true }
 easy-cast = { version = "0.5.2", optional = true }
 doc-comment = { version = "0.3.3", optional = true }
 send_wrapper = "0.6.0"
+unicode-ident = "1.0.12"
 serde = { version = "1.0.197", optional = true }
 serde_json = { version = "1.0.114", optional = true }
 

@@ -101,13 +101,16 @@ pub(crate) fn validate_param_attrs(attrs: &[syn::Attribute]) -> syn::Result<()> 
 /// Whether `name` can be used as a JavaScript binding name: an identifier
 /// that isn't a reserved word.
 pub(crate) fn is_valid_js_identifier(name: &str) -> bool {
+    // ECMAScript identifiers follow Unicode's identifier rules (UAX #31) plus
+    // `$`, `_`, and the zero-width (non-)joiner. Rust's `char::is_alphanumeric`
+    // is broader: it accepts characters like `²` that JavaScript rejects.
     let mut chars = name.chars();
-
-    // First character: a letter, `$`, or `_`; then letters, digits, `$`, or `_`.
     let valid_chars = chars
         .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '$' || c == '_')
-        && chars.all(|c| c.is_alphanumeric() || c == '$' || c == '_');
+        .is_some_and(|c| c == '$' || c == '_' || unicode_ident::is_xid_start(c))
+        && chars.all(|c| {
+            c == '$' || c == '\u{200C}' || c == '\u{200D}' || unicode_ident::is_xid_continue(c)
+        });
     if !valid_chars {
         return false;
     }
@@ -349,6 +352,19 @@ mod test {
         assert_eq!(to_camel_case("_"), "_");
         assert_eq!(to_camel_case("__"), "__");
         assert_eq!(to_camel_case("___"), "___");
+    }
+
+    #[test]
+    fn js_identifiers() {
+        use super::is_valid_js_identifier as valid;
+
+        assert!(valid("Point"));
+        assert!(valid("_private$1"));
+        assert!(valid("Café"));
+        assert!(!valid("Foo²"), "superscript digits aren't identifier characters");
+        assert!(!valid("1st"));
+        assert!(!valid("two words"));
+        assert!(!valid("delete"), "reserved words can't be bindings");
     }
 
     #[test]

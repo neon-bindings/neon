@@ -21,3 +21,4 @@ typescript = []
 proc-macro2 = "1.0.79"
 quote = "1.0.33"
 syn = { version = "2.0.57", features = ["full", "visit", "visit-mut"] }
+unicode-ident = "1.0.12"
