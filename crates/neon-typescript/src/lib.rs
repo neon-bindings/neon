@@ -75,14 +75,44 @@ pub const CONFLICT_PREFIX: &str = "!conflict:";
 #[doc(hidden)]
 pub const CONFLICT_SEPARATOR: char = '\0';
 
-/// Wrap a union type in parentheses when it's used as an array element:
-/// `(Foo | Bar)[]`, not `Foo | Bar[]`.
+/// The array type of `inner`, parenthesizing a compound element type:
+/// `(Foo | Bar)[]`, not `Foo | Bar[]`, which means something else.
 pub fn array_of(inner: &str) -> String {
-    if inner.contains(" | ") {
+    if is_compound(inner) {
         format!("({inner})[]")
     } else {
         format!("{inner}[]")
     }
+}
+
+/// Whether a type expression has an operator at its top level (a union,
+/// intersection, function type, `keyof`, …), so it needs parentheses before
+/// a postfix `[]`. Brackets and string literals are skipped over, and the `>`
+/// of a function type's `=>` doesn't close a bracket.
+fn is_compound(ty: &str) -> bool {
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut prev = '\0';
+    for c in ty.trim().chars() {
+        match quote {
+            Some(q) => {
+                if c == q && prev != '\\' {
+                    quote = None;
+                }
+            }
+            None => match c {
+                '"' | '\'' | '`' => quote = Some(c),
+                '(' | '[' | '{' | '<' => depth += 1,
+                '>' if prev == '=' => {}
+                ')' | ']' | '}' | '>' => depth = depth.saturating_sub(1),
+                '|' | '&' if depth == 0 => return true,
+                c if c.is_whitespace() && depth == 0 => return true,
+                _ => {}
+            },
+        }
+        prev = c;
+    }
+    false
 }
 
 // ——— JSON autoref specialization probe ———
@@ -328,6 +358,19 @@ impl<A: TsJson, B: TsJson, C: TsJson> TsJson for (A, B, C) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn array_of_parenthesizes_compound_types() {
+        assert_eq!(array_of("number"), "number[]");
+        assert_eq!(array_of("Array<A | B>"), "Array<A | B>[]");
+        assert_eq!(array_of("{ a: number }"), "{ a: number }[]");
+        assert_eq!(array_of("\"a | b\""), "\"a | b\"[]");
+        assert_eq!(array_of("A | B"), "(A | B)[]");
+        assert_eq!(array_of("A|B"), "(A|B)[]");
+        assert_eq!(array_of("A & B"), "(A & B)[]");
+        assert_eq!(array_of("(a: number) => void"), "((a: number) => void)[]");
+        assert_eq!(array_of("keyof T"), "(keyof T)[]");
+    }
 
     #[test]
     fn insert_decl_records_conflicts() {
