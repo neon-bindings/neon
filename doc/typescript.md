@@ -738,7 +738,10 @@ impl neon_typescript::TsJson for MyType {
 ```
 
 `neon_ts_rs::ts_json` / `ts_json_collect` delegate to `<Self as ts_rs::TS>`,
-assembling a flat declaration set via ts-rs's `TypeVisitor`. This bridge derive is
+assembling a flat declaration set via ts-rs's `TypeVisitor`. For a generic type, the
+impl is bounded by exactly that, `where Self: ts_rs::TS + 'static`, rather than by
+`T: ts_rs::TS` on each parameter, so it inherits whatever bounds the type's `TS` impl
+has (such as `#[ts(bound = "T: TS + Clone")]`). This bridge derive is
 *trivial*: it reads none of the type's fields or serde attributes — it emits a fixed
 delegation. All serde understanding stays in ts-rs. The generated impl names the trait
 through a hidden re-export in the adapter (`::neon_ts_rs::__private::TsJson`) and

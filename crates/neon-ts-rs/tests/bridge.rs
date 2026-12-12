@@ -164,3 +164,16 @@ fn same_named_types_are_recorded_as_a_conflict() {
     assert!(versions.iter().any(|d| d.contains("a: number")));
     assert!(versions.iter().any(|d| d.contains("b: string")));
 }
+
+// The bridge's impl is bounded by the type's own `TS` impl, not by `T: TS` on
+// each parameter, so a `TS` impl with extra bounds still bridges.
+#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[ts(bound = "T: ts_rs::TS + Clone")]
+struct NeedsClone<T> {
+    value: T,
+}
+
+#[test]
+fn bridge_follows_the_ts_impl_bounds() {
+    assert_eq!(<NeedsClone<u32> as TsJson>::ts_json(), "NeedsClone<number>");
+}

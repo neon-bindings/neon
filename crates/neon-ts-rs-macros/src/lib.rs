@@ -5,29 +5,27 @@
 
 use proc_macro::TokenStream;
 use quote::quote;
-use syn::{parse_macro_input, parse_quote, DeriveInput, GenericParam};
+use syn::{parse_macro_input, parse_quote, DeriveInput};
 
 #[proc_macro_derive(TsJson)]
 pub fn derive_ts_json(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
 
-    // Every type parameter must itself be a ts-rs type and `'static`, so the
-    // delegated `ts_rs::TS` bound holds for the whole type.
+    // The delegated helpers require exactly `Self: ts_rs::TS + 'static`, so
+    // that's the bound. Bounding each type parameter instead (`T: TS`) would
+    // get it wrong whenever the type's `TS` impl has different bounds: extra
+    // ones (`#[ts(bound = "T: TS + Clone")]`, or a handwritten impl) wouldn't
+    // be implied, and weaker ones would be needlessly required.
+    //
+    // `'static` makes a lifetime-parameterized type's impl apply to its
+    // `'static` instantiation, which is what the export macros probe (they
+    // rewrite lifetimes to `'static`).
     let mut generics = input.generics.clone();
-    for param in &mut generics.params {
-        if let GenericParam::Type(type_param) = param {
-            type_param.bounds.push(parse_quote!(::ts_rs::TS));
-            type_param.bounds.push(parse_quote!('static));
-        }
-    }
-    // The delegated helpers require `Self: 'static`. For a lifetime-parameterized
-    // type this makes the impl apply to its `'static` instantiation, which is
-    // what the export macros probe (they rewrite lifetimes to `'static`).
     generics
         .make_where_clause()
         .predicates
-        .push(parse_quote!(Self: 'static));
+        .push(parse_quote!(Self: ::ts_rs::TS + 'static));
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
     let expanded = quote! {
