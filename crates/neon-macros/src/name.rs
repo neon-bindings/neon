@@ -219,14 +219,44 @@ pub(crate) fn type_needs_fallback(ty: &syn::Type) -> bool {
 /// Rewrite all non-`'static` lifetimes in a type to `'static`, so the type can
 /// be used as a type parameter in a `static fn` metadata closure. Returns a
 /// new owned `Type`.
+///
+/// Lifetimes introduced by a higher-ranked binder (`for<'a> fn(&'a str)`,
+/// `dyn for<'a> Fn(&'a str)`) are left alone, along with their uses: they're
+/// bound inside the type, and `for<'static>` isn't valid Rust.
 pub(crate) fn substitute_lifetimes_with_static(ty: &syn::Type) -> syn::Type {
     use syn::visit_mut::VisitMut;
 
-    struct Rewriter;
+    #[derive(Default)]
+    struct Rewriter {
+        /// Lifetimes bound by the enclosing `for<...>` binders.
+        bound: Vec<syn::Ident>,
+    }
+
+    impl Rewriter {
+        /// Visit the contents of a binder's scope with its lifetimes bound.
+        fn with_binder(
+            &mut self,
+            binder: Option<&syn::BoundLifetimes>,
+            visit: impl FnOnce(&mut Self),
+        ) {
+            let depth = self.bound.len();
+            if let Some(binder) = binder {
+                self.bound
+                    .extend(binder.lifetimes.iter().filter_map(|param| match param {
+                        syn::GenericParam::Lifetime(param) => Some(param.lifetime.ident.clone()),
+                        _ => None,
+                    }));
+            }
+            visit(self);
+            self.bound.truncate(depth);
+        }
+    }
 
     impl VisitMut for Rewriter {
         fn visit_lifetime_mut(&mut self, lt: &mut syn::Lifetime) {
-            lt.ident = syn::Ident::new("static", lt.ident.span());
+            if !self.bound.contains(&lt.ident) {
+                lt.ident = syn::Ident::new("static", lt.ident.span());
+            }
         }
 
         fn visit_type_reference_mut(&mut self, r: &mut syn::TypeReference) {
@@ -238,10 +268,28 @@ pub(crate) fn substitute_lifetimes_with_static(ty: &syn::Type) -> syn::Type {
             }
             syn::visit_mut::visit_type_reference_mut(self, r);
         }
+
+        // `for<'a> fn(&'a str)`: the binder itself isn't visited (its
+        // declarations stay as written); its scope is visited with `'a` bound.
+        fn visit_type_bare_fn_mut(&mut self, f: &mut syn::TypeBareFn) {
+            let binder = f.lifetimes.clone();
+            self.with_binder(binder.as_ref(), |this| {
+                for input in &mut f.inputs {
+                    this.visit_bare_fn_arg_mut(input);
+                }
+                this.visit_return_type_mut(&mut f.output);
+            });
+        }
+
+        // `dyn for<'a> Fn(&'a str)` and `impl for<'a> Trait<'a>`.
+        fn visit_trait_bound_mut(&mut self, b: &mut syn::TraitBound) {
+            let binder = b.lifetimes.clone();
+            self.with_binder(binder.as_ref(), |this| this.visit_path_mut(&mut b.path));
+        }
     }
 
     let mut out = ty.clone();
-    Rewriter.visit_type_mut(&mut out);
+    Rewriter::default().visit_type_mut(&mut out);
     out
 }
 
@@ -301,5 +349,37 @@ mod test {
         assert_eq!(to_camel_case("_"), "_");
         assert_eq!(to_camel_case("__"), "__");
         assert_eq!(to_camel_case("___"), "___");
+    }
+
+    #[test]
+    fn substitute_lifetimes_with_static() {
+        fn rewrite(ty: syn::Type) -> String {
+            let out = super::substitute_lifetimes_with_static(&ty);
+            quote::quote!(#out).to_string().replace(' ', "")
+        }
+
+        // Free lifetimes, explicit or elided, become `'static`.
+        assert_eq!(rewrite(syn::parse_quote!(&'a str)), "&'staticstr");
+        assert_eq!(rewrite(syn::parse_quote!(&str)), "&'staticstr");
+        assert_eq!(rewrite(syn::parse_quote!(Foo<'a, T>)), "Foo<'static,T>");
+
+        // Lifetimes bound by a `for<...>` binder are left alone, in both
+        // function pointers and trait bounds.
+        assert_eq!(
+            rewrite(syn::parse_quote!(for<'a> fn(&'a str) -> &'a str)),
+            "for<'a>fn(&'astr)->&'astr"
+        );
+        assert_eq!(
+            rewrite(syn::parse_quote!(
+                Box<dyn for<'a> Fn(&'a str) -> u32 + Send>
+            )),
+            "Box<dynfor<'a>Fn(&'astr)->u32+Send>"
+        );
+
+        // Only the bound lifetimes: a free one in the same type is rewritten.
+        assert_eq!(
+            rewrite(syn::parse_quote!(&'b (dyn for<'a> Fn(&'a str) -> &'b u8))),
+            "&'static(dynfor<'a>Fn(&'astr)->&'staticu8)"
+        );
     }
 }

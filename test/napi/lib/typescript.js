@@ -843,6 +843,21 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(addon.tsPreludeOptional(), undefined);
   });
 
+  it("describes a higher-ranked type written inline", () => {
+    const make = declarations.match(
+      /export declare function tsMakeCallback\(\): (\w+);/
+    );
+    assert.ok(make, `Expected tsMakeCallback, got:\n${declarations}`);
+    // The same boxed type in both positions gets the same brand.
+    assert.ok(
+      declarations.includes(
+        `export declare function tsCallCallback(f: ${make[1]}, s: string): number;`
+      ),
+      `Expected tsCallCallback to take ${make[1]}, got:\n${declarations}`
+    );
+    assert.strictEqual(addon.tsCallCallback(addon.tsMakeCallback(), "four"), 4);
+  });
+
   it("re-exports a function whose name is a reserved word", () => {
     assert.ok(
       declarations.includes(

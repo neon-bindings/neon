@@ -609,3 +609,18 @@ mod prelude_only {
         options
     }
 }
+
+// A higher-ranked type written inline (not behind an alias): the `for<'a>`
+// binder must survive the macro's lifetime rewriting, or this doesn't compile.
+// (An alias would hide the binder from the macro, defeating the test.)
+#[allow(clippy::type_complexity)]
+#[neon::export]
+fn ts_make_callback() -> Arc<Box<dyn for<'a> Fn(&'a str) -> u32 + Send + Sync>> {
+    Arc::new(Box::new(|s: &str| s.len() as u32))
+}
+
+#[allow(clippy::type_complexity)]
+#[neon::export]
+fn ts_call_callback(f: Arc<Box<dyn for<'a> Fn(&'a str) -> u32 + Send + Sync>>, s: String) -> u32 {
+    f(&s)
+}

@@ -415,7 +415,10 @@ fn boxed_name<P: ?Sized>() -> Cow<'static, str> {
 fn boxed_collect<P: ?Sized>(decls: &mut BTreeMap<String, String>) {
     let short = short_type_name::<P>();
     let name = format!("Boxed{}", sanitize_identifier(&short));
-    let decl = format!("interface {name} {{ readonly [__neon_tag]: '{short}' }}");
+    let decl = format!(
+        "interface {name} {{ readonly [__neon_tag]: {} }}",
+        single_quoted(&short)
+    );
     neon_typescript::insert_decl(decls, name.clone(), decl);
     // The brand drops module paths, so `a::Database` and `b::Database` would
     // get identical declarations and silently become interchangeable. Record
@@ -425,6 +428,25 @@ fn boxed_collect<P: ?Sized>(decls: &mut BTreeMap<String, String>) {
         format!("{BRAND_OWNER_PREFIX}{name}"),
         std::any::type_name::<P>().to_string(),
     );
+}
+
+/// `s` as a single-quoted TypeScript string literal. A type name can contain a
+/// quote (`Fn(&'_ str)`), which would otherwise end the literal early.
+fn single_quoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        match c {
+            '\'' => out.push_str("\\'"),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_control() || c == '\u{2028}' || c == '\u{2029}' => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 /// Records which boxed payload type a brand belongs to (see `boxed_collect`).
@@ -1676,6 +1698,13 @@ mod tests {
             decls.get("BoxedArcDatabase").map(String::as_str),
             Some("interface BoxedArcDatabase { readonly [__neon_tag]: 'Arc<Database>' }")
         );
+    }
+
+    #[test]
+    fn brands_escape_quotes() {
+        assert_eq!(single_quoted("Arc<Database>"), "'Arc<Database>'");
+        assert_eq!(single_quoted("Fn(&'_ str)"), r"'Fn(&\'_ str)'");
+        assert_eq!(single_quoted(r"a\b"), r"'a\\b'");
     }
 
     #[test]
