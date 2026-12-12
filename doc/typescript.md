@@ -61,11 +61,12 @@ Precisely:
 
 The documented cases are `object` (in
 [Where type information comes from](#where-type-information-comes-from)), map keys
-(in [Serde fidelity](#serde-fidelity-is-the-generators-concern)), and §9. One known
-return-type mismatch comes from ts-rs rather than Neon: a field with
-`skip_serializing_if` but no `default` is declared required though it may be
-omitted. Adding a serde or ts-rs attribute fixes it (see
-[Serde fidelity](#serde-fidelity-is-the-generators-concern)).
+(in [Serde fidelity](#serde-fidelity-is-the-generators-concern)), and §9. Two known
+return-type mismatches come from outside Neon's own conversions, and both are
+documented under [Serde fidelity](#serde-fidelity-is-the-generators-concern): a
+ts-rs field with `skip_serializing_if` but no `default` is declared required though
+it may be omitted (adding a serde or ts-rs attribute fixes it), and a non-finite
+float in JSON is declared `number` though it arrives as `null`.
 
 Every value that crosses a Neon export boundary goes through one of two
 conversions, and the same Rust type can look different in each:
@@ -843,6 +844,17 @@ adapter, which sees only ts-rs's output, not the serde attributes. (Unlike ts-rs
 Neon knows each position's direction, so it could in principle do better, but only
 if `TsJson` had separate input and output types; see
 [Alternatives considered §9](#alternatives-considered).)
+
+**Non-finite floats.** JSON has no representation for `NaN` or `±Infinity`, so
+serde_json serializes them as `null`, while a float in a JSON position is declared
+`number`, by Neon's built-in `TsJson` and by ts-rs alike. A JSON return of
+`f64::NAN` therefore arrives as `null` despite its declaration. *Decision:* declare
+`number` and document the mismatch, rather than `number | null`: the `null` arises
+only for values JSON can't represent, a nullable declaration would burden every
+float for a rare case, and it would contradict the generator's output for the same
+float inside a ts-rs type, which Neon can't change. ts-rs maps floats to `number`
+without addressing this either. To return non-finite values faithfully, return a
+bare `f64`, which crosses as a JavaScript number, including `NaN` and `Infinity`.
 
 **Map keys.** JSON object keys are always strings. Neon's built-in `TsJson` for maps
 ignores the key type and declares `Record<string, V>`. ts-rs describes a map by its
