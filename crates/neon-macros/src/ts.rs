@@ -48,6 +48,21 @@ pub(crate) fn unit_return(json: bool) -> TsTokens {
 /// `json` is set when the item is marked `json`. For class members, `Self` must
 /// already have been replaced with the class name.
 pub(crate) fn boundary(ty: &syn::Type, json: bool, position: Position) -> TsTokens {
+    describe(ty, json, position, matches!(position, Position::Return))
+}
+
+/// Tokens describing an exported value that's converted like a return value
+/// but isn't the result of a call: an exported `const`/`static`, or a class's
+/// static property.
+///
+/// A bare `Result` value converts like a returned one (the `Err` is thrown),
+/// but through JSON a value is serialized whole, so a `Result` is data
+/// (`{ "Ok": … }`), not control flow.
+pub(crate) fn value(ty: &syn::Type, json: bool) -> TsTokens {
+    describe(ty, json, Position::Return, !json)
+}
+
+fn describe(ty: &syn::Type, json: bool, position: Position, peel: bool) -> TsTokens {
     // `impl Trait`, `Self`, and unsized slices can't name a probe type.
     if type_needs_fallback(ty) {
         return literal("unknown");
@@ -58,9 +73,10 @@ pub(crate) fn boundary(ty: &syn::Type, json: bool, position: Position) -> TsToke
     // A returned `Result` is control flow, not data: the `Err` is thrown, so
     // only the `Ok` type is observable. Peel it here (rather than leaving it to
     // a trait impl) so the payload stays visible to the JSON adapter lookup.
-    let ty = match position {
-        Position::Return => peel_result(&ty).unwrap_or(ty),
-        Position::Param => ty,
+    let ty = if peel {
+        peel_result(&ty).unwrap_or(ty)
+    } else {
+        ty
     };
 
     if json {
@@ -102,7 +118,7 @@ pub(crate) fn boundary(ty: &syn::Type, json: bool, position: Position) -> TsToke
 /// through the value it holds, so describe `T`.
 pub(crate) fn global(ty: &syn::Type, json: bool) -> TsTokens {
     let ty = first_type_arg(ty, &["LazyLock"]).unwrap_or_else(|| ty.clone());
-    boundary(&ty, json, Position::Return)
+    value(&ty, json)
 }
 
 /// Tokens describing a JSON payload `ty` (of a `Json<T>`, or of any position in

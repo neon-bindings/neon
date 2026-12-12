@@ -630,3 +630,20 @@ fn ts_make_callback() -> Arc<Box<dyn for<'a> Fn(&'a str) -> u32 + Send + Sync>> 
 fn ts_call_callback(f: Arc<Box<dyn for<'a> Fn(&'a str) -> u32 + Send + Sync>>, s: String) -> u32 {
     f(&s)
 }
+
+// A JSON value holding a `Result` is serialized whole (`{ "Ok": 1 }`), unlike a
+// returned `Result`, whose `Err` is thrown. A bare one still converts like a
+// returned `Result`.
+#[neon::export(json)]
+const TS_JSON_STATUS: Result<u32, &str> = Ok(1);
+
+#[neon::export]
+const TS_BARE_STATUS: Result<f64, &str> = Ok(2.0);
+
+pub struct StatusHolder;
+
+#[neon::export(class)]
+impl StatusHolder {
+    #[neon(json)]
+    const STATUS: Result<u32, &'static str> = Ok(3);
+}

@@ -1641,9 +1641,11 @@ fn generate_ts_class_metadata(
                 None => const_name.to_string(),
             };
 
-            // A static property's value is converted to JS like a return value.
-            let (ts_type_expr, ts_collect_expr) =
-                member_type(const_ty, class_ident, prop_meta.json, Position::Return);
+            // A static property's value is converted to JS like an exported
+            // `const` (a JSON `Result` is data, not control flow).
+            let resolved =
+                replace_self_in_type(const_ty, class_ident).unwrap_or_else(|| const_ty.clone());
+            let (ts_type_expr, ts_collect_expr) = crate::ts::value(&resolved, prop_meta.json);
 
             Some(quote::quote!(
                 neon::macro_internal::PropertyMeta {

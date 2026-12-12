@@ -871,6 +871,22 @@ describe("TypeScript declaration generation", () => {
     );
   });
 
+  it("declares a JSON Result value as data, and a bare one as its Ok type", () => {
+    for (const decl of [
+      "export declare const TS_JSON_STATUS: { Ok: number } | { Err: string };",
+      "export declare const TS_BARE_STATUS: number;",
+      "  static readonly STATUS: { Ok: number } | { Err: string };",
+    ]) {
+      assert.ok(
+        declarations.includes(decl),
+        `Expected ${decl}, got:\n${declarations}`
+      );
+    }
+    assert.deepStrictEqual(addon.TS_JSON_STATUS, { Ok: 1 });
+    assert.strictEqual(addon.TS_BARE_STATUS, 2);
+    assert.deepStrictEqual(addon.StatusHolder.STATUS, { Ok: 3 });
+  });
+
   it("re-exports a function whose name is a reserved word", () => {
     assert.ok(
       declarations.includes(
