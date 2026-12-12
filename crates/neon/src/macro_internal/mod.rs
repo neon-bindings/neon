@@ -110,8 +110,12 @@ pub struct PropertyMeta {
 
 /// Metadata for an exported class.
 pub struct ClassMeta {
-    /// The class name used in TypeScript.
+    /// The JavaScript class name.
     pub name: &'static str,
+    /// The name the class is declared under in TypeScript: `name`, or an
+    /// internal name for one TypeScript can't use as a class declaration
+    /// (e.g. `number`, or `Date`, which would shadow the global type).
+    pub decl_name: &'static str,
     /// The module export binding, if the class is exported by
     /// `#[neon::export(class)]`. `None` for a bare `#[neon::class]`, which Neon
     /// doesn't export, so it's declared without `export`.

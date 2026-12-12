@@ -887,6 +887,26 @@ describe("TypeScript declaration generation", () => {
     assert.deepStrictEqual(addon.StatusHolder.STATUS, { Ok: 3 });
   });
 
+  it("declares a class named like a global type under an internal name", () => {
+    assert.ok(
+      /^declare class __neon_class_Date \{/m.test(declarations) &&
+        declarations.includes("export { __neon_class_Date as Date };"),
+      `Expected Date declared internally and re-exported, got:\n${declarations}`
+    );
+    // References to the class use the internal name; the global stays intact.
+    assert.ok(
+      declarations.includes(
+        "export declare function tsMakeDateLike(): __neon_class_Date;"
+      ) &&
+        declarations.includes(
+          "export declare function tsDateMillis(date: Date): number;"
+        ),
+      `Expected distinct class and global Date, got:\n${declarations}`
+    );
+    assert.strictEqual(addon.Date.name, "Date");
+    assert.strictEqual(addon.tsDateMillis(new globalThis.Date(1000)), 1000);
+  });
+
   it("re-exports a function whose name is a reserved word", () => {
     assert.ok(
       declarations.includes(
@@ -1065,13 +1085,16 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(
       tsc({
         "ok.ts": [
-          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides } from "./index";',
+          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides, tsDateMillis } from "./index";',
           "const p = createPointFromRust(1, 2);",
           "const n: number = p.x();",
           "const c: PublicName = new PublicName();",
           // Trailing optional arguments can be omitted (no TS2554).
           "const m: number = tsOptionalArg();",
           "const j: number = tsJsonOptionalArg();",
+          // The global `Date` still means the global, though the addon
+          // exports a class named `Date`.
+          "const ms: number = tsDateMillis(new Date());",
           "const o: ParamOverrides = new ParamOverrides();",
         ].join("\n"),
       }),

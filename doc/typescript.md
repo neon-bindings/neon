@@ -616,7 +616,12 @@ bare class (and the internal names behind aliased exports) importable.
 make the whole file unparseable: a raw identifier's `r#` prefix is dropped from
 parameter names and a reserved word gets a trailing `_` (`r#in` → `in_`); a function
 exported under a reserved word (`name = "delete"`) is declared under an internal name
-and re-exported (`export { __neon_export_delete as delete };`); a member name that
+and re-exported (`export { __neon_export_delete as delete };`); a class whose name
+TypeScript can't use as a class declaration (a predefined type like `number`), or
+that would shadow a global type Neon's declarations use (`Date`, `Promise`, …), is
+declared under an internal name and re-exported the same way
+(`export { __neon_class_Date as Date };`), with other declarations referring to the
+internal name; a member name that
 isn't an identifier (`#[neon(name = "two words")]`) is quoted; and an export whose
 name isn't an identifier at all is omitted with a comment (exporting it would need
 TypeScript 5.6's string export names).

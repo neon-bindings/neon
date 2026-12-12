@@ -1666,6 +1666,11 @@ fn generate_ts_class_metadata(
         None => quote::quote!(None),
     };
 
+    // The name the class is declared under in TypeScript (see
+    // `ts_declaration_name`), used both in its declaration and wherever other
+    // declarations refer to it.
+    let decl_name = ts_declaration_name(class_name);
+
     let class_meta_decl = if ts_skip_class_meta {
         quote::quote!()
     } else {
@@ -1675,6 +1680,7 @@ fn generate_ts_class_metadata(
             static #meta_name: neon::macro_internal::ExportMeta =
                 neon::macro_internal::ExportMeta::Class(neon::macro_internal::ClassMeta {
                     name: #class_name,
+                    decl_name: #decl_name,
                     export_name: #export_name_tokens,
                     constructor: #ctor_tokens,
                     private_constructor: #private_constructor,
@@ -1691,7 +1697,7 @@ fn generate_ts_class_metadata(
     let ts_class_type = if ts_skip_class_meta {
         "unknown"
     } else {
-        class_name
+        &decl_name
     };
 
     quote::quote! {
@@ -1708,6 +1714,56 @@ fn generate_ts_class_metadata(
         }
 
         #class_meta_decl
+    }
+}
+
+/// Names that a JavaScript class can have but a TypeScript class declaration
+/// can't use as-is: TypeScript's predefined type names (`class number` is an
+/// error), and the global types Neon's declarations refer to (a class named
+/// `Date` would silently turn every `Date` parameter into that class).
+const TS_RESERVED_CLASS_NAMES: &[&str] = &[
+    // Predefined types (`declare class number` is TS2414; `undefined` is
+    // accepted but would shadow the `undefined` type).
+    "any",
+    "bigint",
+    "boolean",
+    "never",
+    "number",
+    "object",
+    "string",
+    "symbol",
+    "undefined",
+    "unknown",
+    // Global types that Neon's declarations use.
+    "Array",
+    "ArrayBuffer",
+    "BigInt64Array",
+    "BigUint64Array",
+    "Buffer",
+    "Date",
+    "Error",
+    "Float32Array",
+    "Float64Array",
+    "Function",
+    "Int16Array",
+    "Int32Array",
+    "Int8Array",
+    "Promise",
+    "Record",
+    "Uint16Array",
+    "Uint32Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+];
+
+/// The name a class is declared under in TypeScript: its class name, or for a
+/// reserved one, an internal name (`__neon_class_Date`) that the generator
+/// re-exports under the real binding.
+fn ts_declaration_name(class_name: &str) -> String {
+    if TS_RESERVED_CLASS_NAMES.contains(&class_name) {
+        format!("__neon_class_{class_name}")
+    } else {
+        class_name.to_string()
     }
 }
 

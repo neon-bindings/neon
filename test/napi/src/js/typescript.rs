@@ -647,3 +647,26 @@ impl StatusHolder {
     #[neon(json)]
     const STATUS: Result<u32, &'static str> = Ok(3);
 }
+
+// A class whose JavaScript name is a global TypeScript type. Declared as
+// `Date`, it would turn the parameter below (a real JS `Date`) into this
+// class, so it's declared under an internal name and re-exported as `Date`.
+#[derive(Clone)]
+pub struct DateLike;
+
+#[neon::export(class, name = "Date")]
+impl DateLike {
+    pub fn new() -> Self {
+        DateLike
+    }
+}
+
+#[neon::export]
+fn ts_date_millis(date: neon::types::extract::Date) -> f64 {
+    date.0
+}
+
+#[neon::export]
+fn ts_make_date_like() -> DateLike {
+    DateLike
+}

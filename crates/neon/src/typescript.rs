@@ -824,17 +824,20 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                     }
                     _ => format!("class `{}`", class.name),
                 };
-                locals.declare(class.name, Space::Both, what.clone());
+                locals.declare(class.decl_name, Space::Both, what.clone());
                 if let Some(binding) = class.export_name {
                     if is_identifier_name(binding) {
                         exports.declare(binding, Space::Both, what);
                     }
                 }
 
-                let mut s = if class.export_name == Some(class.name) {
-                    format!("export declare class {} {{\n", class.name)
+                // A class whose name TypeScript can't use as-is (`number`, or
+                // `Date`, which would shadow the global) is declared under an
+                // internal `decl_name` and re-exported under its binding.
+                let mut s = if class.export_name == Some(class.decl_name) {
+                    format!("export declare class {} {{\n", class.decl_name)
                 } else {
-                    format!("declare class {} {{\n", class.name)
+                    format!("declare class {} {{\n", class.decl_name)
                 };
 
                 // Make the class nominal. TypeScript classes are compared
@@ -885,9 +888,9 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                 }
 
                 s.push('}');
-                if let Some(binding) = class.export_name.filter(|b| *b != class.name) {
+                if let Some(binding) = class.export_name.filter(|b| *b != class.decl_name) {
                     if is_identifier_name(binding) {
-                        s.push_str(&format!("\nexport {{ {} as {binding} }};", class.name));
+                        s.push_str(&format!("\nexport {{ {} as {binding} }};", class.decl_name));
                     } else {
                         s.push_str(&format!(
                             "\n// neon: omitted export {binding:?}, which is not a valid TypeScript identifier"
@@ -1477,6 +1480,7 @@ mod tests {
     const fn class(name: &'static str, export_name: Option<&'static str>) -> ExportMeta {
         ExportMeta::Class(ClassMeta {
             name,
+            decl_name: name,
             export_name,
             constructor: None,
             private_constructor: false,
