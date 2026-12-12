@@ -1229,12 +1229,22 @@ fn render_params(params: &[crate::macro_internal::ParamMeta]) -> String {
         .rposition(|ty| without_undefined(ty).is_none())
         .map_or(0, |last_required| last_required + 1);
 
+    // Repaired names can collide (`r#in` and `in_` both become `in_`), and a
+    // duplicate parameter name makes the whole file invalid.
+    let mut used = std::collections::HashSet::new();
+
     params
         .iter()
         .zip(&types)
         .enumerate()
         .map(|(i, (p, ty))| {
-            let name = param_name(p.name, i);
+            let base = param_name(p.name, i);
+            let mut name = base.clone();
+            let mut n = 2;
+            while !used.insert(name.clone()) {
+                name = format!("{base}{n}");
+                n += 1;
+            }
             match without_undefined(ty).filter(|_| i >= optional_from) {
                 Some(rest) => format!("{name}?: {rest}"),
                 None => format!("{name}: {ty}"),
@@ -1646,6 +1656,19 @@ mod tests {
     }
 
     #[test]
+    fn repaired_param_names_stay_distinct() {
+        let params = [
+            param("r#in", string),
+            param("in_", string),
+            param("in_2", string),
+        ];
+        assert_eq!(
+            render_params(&params),
+            "in_: string, in_2: string, in_22: string"
+        );
+    }
+
+    #[test]
     fn output_ends_with_an_export_statement() {
         let output = render(&[class("Point", None)]).unwrap();
         assert!(output.contains("\ndeclare class Point {\n"), "{output}");
@@ -1720,7 +1743,10 @@ mod tests {
     fn identifier_names_follow_unicode_rules() {
         assert!(is_identifier_name("Café"));
         assert!(is_identifier_name("$_x1"));
-        assert!(is_identifier_name("delete"), "reserved words are identifier names");
+        assert!(
+            is_identifier_name("delete"),
+            "reserved words are identifier names"
+        );
         assert!(!is_identifier_name("Foo²"));
         assert_eq!(property_name("Foo²"), "\"Foo²\"");
         assert!(export_function("Foo²", "(): void;").starts_with("// neon: omitted"));

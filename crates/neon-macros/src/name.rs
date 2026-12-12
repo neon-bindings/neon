@@ -361,7 +361,10 @@ mod test {
         assert!(valid("Point"));
         assert!(valid("_private$1"));
         assert!(valid("Café"));
-        assert!(!valid("Foo²"), "superscript digits aren't identifier characters");
+        assert!(
+            !valid("Foo²"),
+            "superscript digits aren't identifier characters"
+        );
         assert!(!valid("1st"));
         assert!(!valid("two words"));
         assert!(!valid("delete"), "reserved words can't be bindings");

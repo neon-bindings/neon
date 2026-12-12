@@ -862,6 +862,15 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(addon.tsCallCallback(addon.tsMakeCallback(), "four"), 4);
   });
 
+  it("keeps repaired parameter names distinct", () => {
+    assert.ok(
+      declarations.includes(
+        "export declare function tsCollidingParams(in_: number, in_2: number): number;"
+      ),
+      `Expected distinct parameter names, got:\n${declarations}`
+    );
+  });
+
   it("re-exports a function whose name is a reserved word", () => {
     assert.ok(
       declarations.includes(

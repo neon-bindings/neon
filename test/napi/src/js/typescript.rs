@@ -590,6 +590,12 @@ fn ts_keyword_params(r#type: String, r#in: f64) -> f64 {
     r#type.len() as f64 + r#in
 }
 
+// Names that collide once repaired: `r#in` becomes `in_`, like the second one.
+#[neon::export]
+fn ts_colliding_params(r#in: f64, in_: f64) -> f64 {
+    r#in + in_
+}
+
 // A module whose only TypeScript-related import is the `neon_ts_rs` prelude.
 // Its type derives only ts-rs's `TS`, and appears as `Option<Json<T>>`, which
 // the macros look through so the prelude's `TsJsonExt` can describe it.
