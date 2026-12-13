@@ -1162,6 +1162,26 @@ pub(crate) fn class_with_options(
             None => const_name.to_string(),
         };
 
+        // A class's own `prototype` can't be redefined, so this would throw
+        // when the module loads. A static `constructor` would shadow the
+        // `constructor` every function inherits, and TypeScript can't declare
+        // one (TS18006), so it's rejected like a method of that name.
+        let reserved_reason = match js_property_name.as_str() {
+            "prototype" => Some("the class's own `prototype` can't be redefined"),
+            "constructor" => Some("it would replace the class's inherited `constructor`"),
+            _ => None,
+        };
+        if let Some(reason) = reserved_reason {
+            let message =
+                format!("`{js_property_name}` can't be used as a static property name: {reason}");
+            return match &property_meta.name {
+                Some(name) => syn::Error::new_spanned(name, message),
+                None => syn::Error::new_spanned(const_name, message),
+            }
+            .to_compile_error()
+            .into();
+        }
+
         // Check for name collisions
         if !used_js_names.insert(js_property_name.clone()) {
             return syn::Error::new_spanned(

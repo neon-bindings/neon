@@ -952,6 +952,16 @@ describe("TypeScript declaration generation", () => {
     assert.deepStrictEqual(addon.tsJsonDate({ iso: "x" }), { iso: "x" });
   });
 
+  it("declares static properties named like built-in function properties", () => {
+    assert.ok(
+      declarations.includes("  static readonly name: number;") &&
+        declarations.includes("  static readonly length: number;"),
+      `Expected static name and length, got:\n${declarations}`
+    );
+    assert.strictEqual(addon.StaticNames.name, 7);
+    assert.strictEqual(addon.StaticNames.length, 8);
+  });
+
   it("re-exports a function named eval", () => {
     assert.ok(
       declarations.includes("declare function __neon_export_eval(): number;") &&
@@ -1159,7 +1169,7 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(
       tsc({
         "ok.ts": [
-          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides, tsDateMillis, tsJsonDate, tsEchoBuffer } from "./index";',
+          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides, tsDateMillis, tsJsonDate, tsEchoBuffer, StaticNames } from "./index";',
           "const p = createPointFromRust(1, 2);",
           "const n: number = p.x();",
           "const c: PublicName = new PublicName();",
@@ -1170,6 +1180,9 @@ describe("TypeScript declaration generation", () => {
           // exports a JSON type named `Date`.
           "const ms: number = tsDateMillis(new Date());",
           'const jd = tsJsonDate({ iso: "x" });',
+          // Static properties that replace a function's `name` and `length`.
+          "const sn: 7 extends typeof StaticNames.name ? true : never = true;",
+          "const sl: number = StaticNames.length;",
           // Likewise the global `ArrayBufferView`.
           "tsEchoBuffer(new Uint8Array(1));",
           "const o: ParamOverrides = new ParamOverrides();",

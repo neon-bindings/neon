@@ -1,0 +1,5 @@
+error: `prototype` can't be used as a static property name: the class's own `prototype` can't be redefined
+ --> tests/fail/class-reserved-property-name-prototype.rs:6:19
+  |
+6 |     #[neon(name = "prototype")]
+  |                   ^^^^^^^^^^^

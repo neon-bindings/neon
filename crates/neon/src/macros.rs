@@ -525,6 +525,9 @@
 ///
 /// Const properties support the same attributes as globals: `name` for custom naming
 /// and `json` for automatic JSON serialization. Properties are immutable from JavaScript.
+/// A property can replace a function's own `name` or `length`, but it's a compile
+/// error to name one `prototype` (a class's `prototype` can't be redefined) or
+/// `constructor`.
 ///
 /// ## Context and This Parameters
 ///

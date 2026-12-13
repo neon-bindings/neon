@@ -1,0 +1,5 @@
+error: `constructor` can't be used as a static property name: it would replace the class's inherited `constructor`
+ --> tests/fail/class-reserved-property-name-constructor.rs:6:19
+  |
+6 |     #[neon(name = "constructor")]
+  |                   ^^^^^^^^^^^^^

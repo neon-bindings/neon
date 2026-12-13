@@ -677,6 +677,21 @@ fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
 
+// Static properties named like built-in function properties. They replace
+// `name` and `length` at runtime, and TypeScript accepts them in a
+// `declare class` (TS2699 applies only to non-ambient classes).
+#[derive(Clone)]
+pub struct StaticNames;
+
+#[neon::export(class)]
+impl StaticNames {
+    #[neon(name = "name")]
+    const NAME: u32 = 7;
+
+    #[neon(name = "length")]
+    const LENGTH: u32 = 8;
+}
+
 // JSON types named after global types that Neon's own declarations use. Each
 // hides its global for the whole file, so Neon keeps its references to those
 // globals qualified (`globalThis.Date`). The conformance rows for dates and
