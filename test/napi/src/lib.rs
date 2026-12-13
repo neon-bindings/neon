@@ -13,6 +13,7 @@ mod js {
     pub mod boxed;
     pub mod class;
     pub mod coercions;
+    pub mod conformance;
     pub mod container;
     pub mod date;
     pub mod errors;

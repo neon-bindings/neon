@@ -59,9 +59,14 @@ Precisely:
   [Alternatives considered §9](#alternatives-considered)), so an unusual but valid
   call may need a cast. Any other mismatch is a bug.
 
-The documented cases are `object` (in
+The documented cases are `object` and `ArrayBuffer` (in
 [Where type information comes from](#where-type-information-comes-from)), map keys
-(in [Serde fidelity](#serde-fidelity-is-the-generators-concern)), and §9. Two known
+(in [Serde fidelity](#serde-fidelity-is-the-generators-concern)), and §9, including
+JSON arguments' `JSON.stringify` conversion. The TypeScript conformance test
+(`test/napi/lib/conformance.js`) checks the rule for every shape Neon owns: it calls
+each conversion with a set of sample values, asks `tsc` whether each is allowed by
+the generated declaration, and fails on any difference not listed, with its reason,
+in its table of exceptions. Two known
 return-type mismatches come from outside Neon's own conversions, and both are
 documented under [Serde fidelity](#serde-fidelity-is-the-generators-concern): a
 ts-rs field with `skip_serializing_if` but no `default` is declared required though
@@ -279,14 +284,15 @@ conversion:
 | `f64`, `i32`, `u32` (and more numbers for returns) | `number` | `number` |
 | `String` (`&str`, `&String` for returns) | `string` | `string` |
 | `bool` | `boolean` | `boolean` |
-| `()` | `unknown` (extraction ignores the argument) | `undefined` |
+| `()` | `unknown \| undefined` (extraction ignores the argument; a trailing one is optional) | `undefined` |
 | `Option<T>` | `T \| null \| undefined` | `T \| undefined` |
 | `Result<T, E>` | — | `T` (the `Err` is thrown) |
 | `Either<L, R>` | `L \| R` | `L \| R` |
 | `Vec<T>` (`[T; N]`, `&[T]` for returns), `T: Binary` | the typed array (`Float64Array`, `BigInt64Array`, …) | same |
 | `Array<T>` | `Item[]` (a native JS array) | same |
-| `ArrayBuffer<B>`, `Buffer<B>`, typed-array wrappers | `ArrayBuffer`, `Buffer`, `Uint8Array`, … | same |
-| `Handle<JsX>`, `Root<JsX>` | the JS type (`string`, `object`, `Date`, `bigint`, …; `JsValue` is `unknown`) | same |
+| `ArrayBuffer<B>`, typed-array wrappers | `ArrayBuffer`, `Uint8Array`, … | same |
+| `Buffer<B>` | `Buffer \| ArrayBufferView` | `Buffer` |
+| `Handle<JsX>`, `Root<JsX>` | the JS type (`string`, `object`, `Date`, `bigint`, …; `JsValue` is `unknown \| undefined`, `JsBuffer` is `Buffer \| ArrayBufferView`) | the JS type (`JsValue` is `unknown`) |
 | `Boxed<T>`, `Arc<T>`, `Rc<T>`, `RefCell<T>`, `Ref<T>`, `RefMut<T>` | a branded box (see [Boxed types](#boxed-types)) | same |
 | `Json<T>` (nested inside another bare type) | `T`'s JSON shape | same |
 | a class | the class name | the class name |
@@ -301,6 +307,23 @@ a function": `Record<string, unknown>` would reject class instances, which are v
 and tricks like `object & { call?: never }` reject real objects with a `call`
 property. So a function passed where a `JsObject` is expected type-checks and throws.
 As a return type, `object` is simply wider than what's produced, which is safe.
+
+`ArrayBuffer` arguments are similar: TypeScript compares `ArrayBuffer` structurally,
+so a typed array or `Buffer` is assignable to it, though Neon's downcast rejects
+them. The declaration is the right type; TypeScript just can't make it exact.
+
+A buffer argument (`Buffer<B>`, `Handle<JsBuffer>`) is declared
+`Buffer | ArrayBufferView`, because N-API's buffer check, `napi_is_buffer`, accepts
+any array-buffer view on current Node versions, including other typed arrays and
+`DataView`. Declaring only `Buffer` would make TypeScript reject calls that work. On
+older Node versions, which accept only buffers, the declaration is wider instead,
+which is the allowed direction. A returned buffer is always a `Buffer`.
+
+`Handle<JsValue>` and `()` accept any argument, including an omitted one, so as
+arguments they're `unknown | undefined`, which the optional-argument rule declares
+`x?: unknown` when trailing. A fallback `unknown`, for a type Neon can't describe,
+stays a required `unknown`, since nothing is known about whether it accepts
+`undefined`.
 
 ### Graceful fallback: `unknown`
 
@@ -858,6 +881,9 @@ float for a rare case, and it would contradict the generator's output for the sa
 float inside a ts-rs type, which Neon can't change. ts-rs maps floats to `number`
 without addressing this either. To return non-finite values faithfully, return a
 bare `f64`, which crosses as a JavaScript number, including `NaN` and `Infinity`.
+The same limit applies to arguments in reverse: a JSON float argument rejects `NaN`
+(which `JSON.stringify` turns into `null`) though `number` includes it, and
+TypeScript can't exclude it.
 
 **Map keys.** JSON object keys are always strings. Neon's built-in `TsJson` for maps
 ignores the key type and declares `Record<string, V>`. ts-rs describes a map by its
@@ -1131,6 +1157,13 @@ the output one could be added without breaking anyone. (One input difference is
 handled anyway, because it doesn't depend on user attributes: an `Option` JSON
 argument also accepts `undefined`; see
 [Which conversion runs at a position](#which-conversion-runs-at-a-position).)
+Neon's `Json` extractor adds one more input difference of its own: it converts the
+argument with `JSON.stringify` before deserializing, so any value with the same JSON
+as a declared one is accepted. A `Date` is accepted for a string (via `toJSON`), a
+typed array, `ArrayBuffer`, `Error`, or `Promise` for a map (each becomes an
+object), and a function or symbol for an `Option` or `()` (each becomes
+`undefined`). Declaring all of that isn't practical, and it's the narrower, safe
+direction.
 
 **10. Fallback type — `unknown`, not `any`.** *Decision:* a type with no known
 TypeScript type is declared `unknown`. An `unknown` return must be narrowed before
