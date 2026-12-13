@@ -60,12 +60,15 @@ Precisely:
   call may need a cast. Any other mismatch is a bug.
 
 The documented cases are `object` (in
-[Where type information comes from](#where-type-information-comes-from)), map keys
-(in [Serde fidelity](#serde-fidelity-is-the-generators-concern)), and §9, including
+[Where type information comes from](#where-type-information-comes-from)), map keys,
+JSON integers and non-finite floats (in
+[Serde fidelity](#serde-fidelity-is-the-generators-concern)), and §9, including
 JSON arguments' `JSON.stringify` conversion. The TypeScript conformance test
 (`test/napi/lib/conformance.js`) checks the rule for every shape Neon owns: it calls
-each conversion with a set of sample values, asks `tsc` whether each is allowed by
-the generated declaration, and fails on any difference not listed, with its reason,
+each conversion with a set of sample values, asks `tsc` whether each call is allowed
+by the generated declarations, checks every returned value against its declared
+type (including, for a `Handle` or `Root`, each value it accepts, since it can be
+returned as it came in), and fails on any difference not listed, with its reason,
 in its table of exceptions. (It runs with the TypeScript version the repository's
 lockfile pins, and checks that it's at least 5.9.) Two known
 return-type mismatches come from outside Neon's own conversions, and both are
@@ -258,7 +261,7 @@ so it's described as `T`.
    | `Vec<T>`, `HashSet<T>`, `BTreeSet<T>` | `T[]` |
    | `HashMap<K, V>`, `BTreeMap<K, V>` | `Record<string, V>` |
    | `(A, B)`, `(A, B, C)` | `[A, B]`, `[A, B, C]` |
-   | `Box<T>`, `Arc<T>`, `Rc<T>`, `RefCell<T>`, `&T` | `T` (serialized transparently) |
+   | `Box<T>`, `Arc<T>`, `Rc<T>`, `RefCell<T>`, `&T` | `T` (serialized transparently; includes unsized `Box<str>`, `Arc<[T]>`, …) |
    | `Result<T, E>` (as data) | `{ Ok: T } \| { Err: E }` |
 
    `HashMap` maps to `Record<string, V>` regardless of `K`, because JSON object keys
@@ -289,11 +292,11 @@ conversion:
 | `Option<T>` | `T \| null \| undefined` | `T \| undefined` |
 | `Result<T, E>` | — | `T` (the `Err` is thrown) |
 | `Either<L, R>` | `L \| R` | `L \| R` |
-| `Vec<T>` (`[T; N]`, `&[T]` for returns), `T: Binary` | the typed array (`Float64Array`, `BigInt64Array`, …) | same |
+| `Vec<T>` (`[T; N]`, `&[T]` for returns), `T: Binary` | the typed array (`Float64Array`, `BigInt64Array`, …; `u8` is `Uint8Array \| Uint8ClampedArray`) | the typed array (`Uint8Array` for `u8`) |
 | `Array<T>` | `Item[]` (a native JS array) | same |
-| `ArrayBuffer<B>`, typed-array wrappers | `ArrayBuffer`, `Uint8Array`, … | same |
+| `ArrayBuffer<B>`, typed-array wrappers | `ArrayBuffer`, `Int8Array`, … (`Uint8Array<T>` is `Uint8Array \| Uint8ClampedArray`) | `ArrayBuffer`, `Int8Array`, `Uint8Array`, … |
 | `Buffer<B>` | `Buffer \| ArrayBufferView` | `Buffer` |
-| `Handle<JsX>`, `Root<JsX>` | the JS type (`string`, `object`, `Date`, `bigint`, …; `JsValue` is `unknown \| undefined`, `JsBuffer` is `Buffer \| ArrayBufferView`) | the JS type (`JsValue` is `unknown`) |
+| `Handle<JsX>`, `Root<JsX>` | the JS type (`string`, `object`, `Date`, `bigint`, …; `JsValue` is `unknown \| undefined`, `JsBuffer` is `Buffer \| ArrayBufferView`, `JsTypedArray<u8>` is `Uint8Array \| Uint8ClampedArray`) | the same, since a handle can be returned as it came in (`JsValue` is `unknown`) |
 | `Boxed<T>`, `Arc<T>`, `Rc<T>`, `RefCell<T>`, `Ref<T>`, `RefMut<T>` | a branded box (see [Boxed types](#boxed-types)) | same |
 | `Json<T>` (nested inside another bare type) | `T`'s JSON shape | same |
 | a class | the class name | the class name |
@@ -319,7 +322,17 @@ A buffer argument (`Buffer<B>`, `Handle<JsBuffer>`) is declared
 any array-buffer view on current Node versions, including other typed arrays and
 `DataView`. Declaring only `Buffer` would make TypeScript reject calls that work. On
 older Node versions, which accept only buffers, the declaration is wider instead,
-which is the allowed direction. A returned buffer is always a `Buffer`.
+which is the allowed direction. A returned `Buffer<B>` creates a `Buffer`, so it's
+declared `Buffer`. A returned `Handle<JsBuffer>` or `Root<JsBuffer>` is declared
+`Buffer | ArrayBufferView`, because it may be a handle that came in as an argument;
+a function that creates a new buffer and wants callers to see `Buffer` can return
+`Buffer<B>` instead.
+
+Likewise, Neon's `u8` typed-array downcast accepts a `Uint8ClampedArray` as well as
+a `Uint8Array`, so a `u8` typed-array argument (`Vec<u8>`, `Uint8Array<T>`,
+`Handle<JsTypedArray<u8>>`) is declared `Uint8Array | Uint8ClampedArray`. TypeScript
+5.9 doesn't treat one as assignable to the other. A returned `Vec<u8>` or
+`Uint8Array<T>` creates a `Uint8Array`; a returned handle may be either.
 
 `Handle<JsValue>` and `()` accept any argument, including an omitted one, so as
 arguments they're `unknown | undefined`, which the optional-argument rule declares
@@ -898,6 +911,15 @@ bare `f64`, which crosses as a JavaScript number, including `NaN` and `Infinity`
 The same limit applies to arguments in reverse: a JSON float argument rejects `NaN`
 (which `JSON.stringify` turns into `null`) though `number` includes it, and
 TypeScript can't exclude it.
+
+**JSON integers.** Every Rust number type is `number` in JSON, so a JSON integer
+argument (`Json<u32>`, an `i64` field) is declared `number`, but serde_json rejects
+a value that's fractional, negative for an unsigned type, or out of the type's range
+(`Json<u8>` rejects `256`). TypeScript has no integer or range types to express
+this, so such a call type-checks and throws. Bare integer arguments don't have this
+gap: `i32` and `u32` accept any number and convert it (N-API's
+`napi_get_value_int32` and `napi_get_value_uint32` truncate it, and make `NaN` and
+`±Infinity` zero).
 
 **Map keys.** JSON object keys are always strings. Neon's built-in `TsJson` for maps
 ignores the key type and declares `Record<string, V>`. ts-rs describes a map by its

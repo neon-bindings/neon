@@ -294,7 +294,7 @@ impl<T: TsJson, E: TsJson> TsJson for Result<T, E> {
 // and `Rc` require serde's `rc` feature.)
 macro_rules! ts_transparent {
     ($($ty:ty),* $(,)?) => {$(
-        impl<T: TsJson> TsJson for $ty {
+        impl<T: TsJson + ?Sized> TsJson for $ty {
             fn ts_json() -> Cow<'static, str> {
                 T::ts_json()
             }
@@ -306,6 +306,7 @@ macro_rules! ts_transparent {
     )*};
 }
 
+// `?Sized`, so unsized payloads like `Box<str>` and `Arc<[T]>` are covered.
 ts_transparent!(Box<T>, Arc<T>, Rc<T>, RefCell<T>);
 
 // ——— References ———

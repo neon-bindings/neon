@@ -277,7 +277,13 @@ where
 /// The JavaScript typed array that holds elements of a [`Binary`] type.
 #[doc(hidden)]
 pub trait TsTypedArrayElem: Binary {
+    /// The typed array Neon creates.
     const TYPED_ARRAY: &'static str;
+
+    /// Every typed array Neon's downcast accepts: for `u8`, a
+    /// `Uint8ClampedArray` as well. It's the type of an argument, and of a
+    /// `Handle` or `Root`, which can be returned as it came in.
+    const TYPED_ARRAY_FROM_JS: &'static str = Self::TYPED_ARRAY;
 }
 
 macro_rules! ts_typed_array_elem {
@@ -288,9 +294,17 @@ macro_rules! ts_typed_array_elem {
     )*};
 }
 
+/// The typed arrays a `u8` downcast accepts (`TypedArrayType::U8 |
+/// TypedArrayType::U8Clamped`).
+const UINT8_FROM_JS: &str = "Uint8Array | Uint8ClampedArray";
+
+impl TsTypedArrayElem for u8 {
+    const TYPED_ARRAY: &'static str = "Uint8Array";
+    const TYPED_ARRAY_FROM_JS: &'static str = UINT8_FROM_JS;
+}
+
 ts_typed_array_elem! {
     i8 => "Int8Array",
-    u8 => "Uint8Array",
     i16 => "Int16Array",
     u16 => "Uint16Array",
     i32 => "Int32Array",
@@ -309,7 +323,7 @@ where
     T: TsTypedArrayElem,
 {
     fn ts_from_js() -> Cow<'static, str> {
-        T::TYPED_ARRAY.into()
+        T::TYPED_ARRAY_FROM_JS.into()
     }
 }
 
@@ -346,7 +360,6 @@ where
 ts_bare! {
     [B] ArrayBuffer<B> => "ArrayBuffer",
     [T] crate::types::extract::Int8Array<T> => "Int8Array",
-    [T] crate::types::extract::Uint8Array<T> => "Uint8Array",
     [T] crate::types::extract::Int16Array<T> => "Int16Array",
     [T] crate::types::extract::Uint16Array<T> => "Uint16Array",
     [T] crate::types::extract::Int32Array<T> => "Int32Array",
@@ -355,6 +368,20 @@ ts_bare! {
     [T] crate::types::extract::Float64Array<T> => "Float64Array",
     [T] crate::types::extract::BigInt64Array<T> => "BigInt64Array",
     [T] crate::types::extract::BigUint64Array<T> => "BigUint64Array",
+}
+
+// A `Uint8Array<T>` argument also accepts a `Uint8ClampedArray`; a returned one
+// is created as a `Uint8Array`.
+impl<T> TsFromJs for crate::types::extract::Uint8Array<T> {
+    fn ts_from_js() -> Cow<'static, str> {
+        UINT8_FROM_JS.into()
+    }
+}
+
+impl<T> TsIntoJs for crate::types::extract::Uint8Array<T> {
+    fn ts_into_js() -> Cow<'static, str> {
+        "Uint8Array".into()
+    }
 }
 
 // ——— Opaque boxed values ———
@@ -527,12 +554,12 @@ pub trait TsValue: Value {
 
 // N-API's buffer check (`napi_is_buffer`) accepts any array-buffer view on
 // current Node versions, including typed arrays and `DataView`, so a buffer
-// argument is declared as one; a returned buffer is always a `Buffer`.
-const BUFFER_ARGUMENT: &str = "Buffer | ArrayBufferView";
+// argument is declared as one. A `Buffer<B>` return creates a `Buffer`.
+const BUFFER_FROM_JS: &str = "Buffer | ArrayBufferView";
 
 impl<B> TsFromJs for Buffer<B> {
     fn ts_from_js() -> Cow<'static, str> {
-        BUFFER_ARGUMENT.into()
+        BUFFER_FROM_JS.into()
     }
 }
 
@@ -542,13 +569,11 @@ impl<B> TsIntoJs for Buffer<B> {
     }
 }
 
+// A `JsBuffer` handle holds whatever the buffer check accepted, and can be
+// returned as it came in, so both directions use the accepted set.
 impl TsValue for crate::types::JsBuffer {
     fn ts_value() -> Cow<'static, str> {
-        "Buffer".into()
-    }
-
-    fn ts_value_from_js() -> Cow<'static, str> {
-        BUFFER_ARGUMENT.into()
+        BUFFER_FROM_JS.into()
     }
 }
 
@@ -589,13 +614,15 @@ ts_value! {
     crate::types::JsBigInt => "bigint",
 }
 
+// A handle holds whatever the downcast accepted, and can be returned as it
+// came in, so both directions use the accepted set.
 impl<T> TsValue for JsTypedArray<T>
 where
     JsTypedArray<T>: Value,
     T: TsTypedArrayElem,
 {
     fn ts_value() -> Cow<'static, str> {
-        T::TYPED_ARRAY.into()
+        T::TYPED_ARRAY_FROM_JS.into()
     }
 }
 
@@ -1914,6 +1941,23 @@ mod tests {
     }
 
     #[test]
+    fn uint8_arguments_accept_clamped_arrays() {
+        use crate::types::extract::Uint8Array;
+        assert_eq!(<Vec<u8>>::ts_from_js(), "Uint8Array | Uint8ClampedArray");
+        assert_eq!(
+            <Uint8Array<Vec<u8>>>::ts_from_js(),
+            "Uint8Array | Uint8ClampedArray"
+        );
+        assert_eq!(<Uint8Array<Vec<u8>>>::ts_into_js(), "Uint8Array");
+        // A handle can be returned as it came in.
+        assert_eq!(
+            <Handle<'static, JsTypedArray<u8>>>::ts_into_js(),
+            "Uint8Array | Uint8ClampedArray"
+        );
+        assert_eq!(<Vec<i8>>::ts_from_js(), "Int8Array");
+    }
+
+    #[test]
     fn buffer_arguments_accept_any_view() {
         use crate::types::extract::Buffer;
         assert_eq!(<Buffer<Vec<u8>>>::ts_from_js(), "Buffer | ArrayBufferView");
@@ -1922,9 +1966,10 @@ mod tests {
             <Handle<'static, crate::types::JsBuffer>>::ts_from_js(),
             "Buffer | ArrayBufferView"
         );
+        // A handle can be returned as it came in.
         assert_eq!(
             <Handle<'static, crate::types::JsBuffer>>::ts_into_js(),
-            "Buffer"
+            "Buffer | ArrayBufferView"
         );
     }
 
