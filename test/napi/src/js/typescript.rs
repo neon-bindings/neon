@@ -562,6 +562,14 @@ impl ParamOverrides {
     pub fn two_words(&self) -> f64 {
         2.0
     }
+
+    // A name with a control character followed by a digit: quoting it with
+    // Rust's `Debug` format would emit `"\01"`, an octal escape that strict
+    // mode forbids.
+    #[neon(name = "\u{0}1")]
+    pub fn control_char_name(&self) -> f64 {
+        3.0
+    }
 }
 
 // A Node `Buffer`, which needs Node's types: the output references them itself.

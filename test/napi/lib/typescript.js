@@ -981,6 +981,12 @@ describe("TypeScript declaration generation", () => {
     // The declared method exists at runtime under that name.
     const instance = new addon.ParamOverrides(undefined);
     assert.strictEqual(instance["two words"](), 2);
+    // A control character is written as `\uXXXX`, never an octal escape.
+    assert.ok(
+      declarations.includes('  "\\u00001"(): number;'),
+      `Expected an escaped control-character method name, got:\n${declarations}`
+    );
+    assert.strictEqual(instance["\u00001"](), 3);
   });
 
   it("declares exported consts and statics", () => {

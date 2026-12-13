@@ -438,14 +438,20 @@ fn boxed_collect<P: ?Sized + 'static>(decls: &mut BTreeMap<String, String>) {
     );
 }
 
-/// `s` as a single-quoted TypeScript string literal. A type name can contain a
-/// quote (`Fn(&'_ str)`), which would otherwise end the literal early.
-fn single_quoted(s: &str) -> String {
+/// `s` as a TypeScript string literal in `quote`s. A name can contain a quote
+/// (`Fn(&'_ str)`) or a control character, which would otherwise end the
+/// literal early or form an escape sequence (`"\0"` followed by a digit is an
+/// octal escape, which strict mode forbids). Control characters and the two
+/// line terminators are written as `\uXXXX`.
+fn quoted(s: &str, quote: char) -> String {
     let mut out = String::with_capacity(s.len() + 2);
-    out.push('\'');
+    out.push(quote);
     for c in s.chars() {
         match c {
-            '\'' => out.push_str("\\'"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
             '\\' => out.push_str("\\\\"),
             c if c.is_control() || c == '\u{2028}' || c == '\u{2029}' => {
                 out.push_str(&format!("\\u{:04x}", c as u32));
@@ -453,8 +459,13 @@ fn single_quoted(s: &str) -> String {
             c => out.push(c),
         }
     }
-    out.push('\'');
+    out.push(quote);
     out
+}
+
+/// `s` as a single-quoted TypeScript string literal (see `quoted`).
+fn single_quoted(s: &str) -> String {
+    quoted(s, '\'')
 }
 
 /// Separates a brand owner's displayed type name from its `TypeId`.
@@ -948,7 +959,8 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                         s.push_str(&format!("\nexport {{ {} as {binding} }};", class.decl_name));
                     } else {
                         s.push_str(&format!(
-                            "\n// neon: omitted export {binding:?}, which is not a valid TypeScript identifier"
+                            "\n// neon: omitted export {}, which is not a valid TypeScript identifier",
+                            quoted(binding, '"')
                         ));
                     }
                 }
@@ -1379,7 +1391,7 @@ fn property_name(name: &str) -> String {
     if is_identifier_name(name) {
         name.to_string()
     } else {
-        format!("{name:?}")
+        quoted(name, '"')
     }
 }
 
@@ -1399,7 +1411,10 @@ fn export_declaration(kind: &str, name: &str, rest: &str) -> String {
         let local = format!("__neon_export_{name}");
         format!("declare {kind} {local}{rest}\nexport {{ {local} as {name} }};")
     } else {
-        format!("// neon: omitted export {name:?}, which is not a valid TypeScript identifier")
+        format!(
+            "// neon: omitted export {}, which is not a valid TypeScript identifier",
+            quoted(name, '"')
+        )
     }
 }
 
@@ -1777,6 +1792,10 @@ mod tests {
         assert_eq!(param_name("r#in", 0), "in_");
         assert_eq!(property_name("delete"), "delete");
         assert_eq!(property_name("two words"), "\"two words\"");
+        // A control character is written as `\uXXXX`: Rust's `\0` followed by
+        // a digit would be an octal escape, which strict mode forbids.
+        assert_eq!(property_name("\u{0}1"), "\"\\u00001\"");
+        assert_eq!(property_name("say \"hi\""), "\"say \\\"hi\\\"\"");
         assert_eq!(
             export_function("tsAdd", "(): void;"),
             "export declare function tsAdd(): void;"
