@@ -259,7 +259,7 @@ so it's described as `T`.
    | `()` | `null` |
    | `Option<T>` | `T \| null` |
    | `Vec<T>`, `HashSet<T>`, `BTreeSet<T>` | `T[]` |
-   | `HashMap<K, V>`, `BTreeMap<K, V>` | `Record<string, V>` |
+   | `HashMap<K, V>`, `BTreeMap<K, V>` | `Record<string, V>` (emitted as `globalThis.Record`; see [Generation and output](#generation-and-output)) |
    | `(A, B)`, `(A, B, C)` | `[A, B]`, `[A, B, C]` |
    | `Box<T>`, `Arc<T>`, `Rc<T>`, `RefCell<T>`, `&T` | `T` (serialized transparently; includes unsized `Box<str>`, `Arc<[T]>`, …) |
    | `Result<T, E>` (as data) | `{ Ok: T } \| { Err: E }` |
@@ -679,10 +679,26 @@ TypeScript can't use as a class declaration (a predefined type like `number`), o
 that would shadow a global type Neon's declarations use (`Date`, `Promise`, …), is
 declared under an internal name and re-exported the same way
 (`export { __neon_class_Date as Date };`), with other declarations referring to the
-internal name; a member name that
+internal name; a reference to a global type that a declaration in the file shadows
+(a ts-rs type named `Date`, say) is written `globalThis.Date`; a member name that
 isn't an identifier (`#[neon(name = "two words")]`) is quoted; and an export whose
 name isn't an identifier at all is omitted with a comment (exporting it would need
 TypeScript 5.6's string export names).
+
+**Shadowed globals.** All of an addon's declarations share one file, so a JSON type
+named after a global type (`Date`, `Record`, `Error`, …) hides that global for the
+whole file. Neon writes its own references to global types as `globalThis.Date`,
+then simplifies each to plain `Date` unless the file declares a type by that name,
+so Neon's declarations are unaffected and the common case reads normally. That
+covers every global type Neon itself emits. References written by someone else are
+the exception: a `#[ts(type = "Record<string, unknown>")]` override, a `ts_type` or
+`ts_returns` string, or ts-rs's own output (which writes `Vec<T>` as `Array<T>`).
+Neon can't tell whether such a `Record` means the global or the file's own `Record`,
+so it leaves it alone, and in a file that also declares `Record` it means the
+latter. Write the reference as `globalThis.Record<string, unknown>` (Neon simplifies
+it to `Record<string, unknown>` when nothing shadows it), or rename the JSON type's
+declaration with `#[ts(rename = "...")]`, which changes only its TypeScript name,
+not its JSON.
 
 **Optional arguments.** A trailing parameter whose type has an `undefined` member is
 declared optional, with `undefined` dropped from the union: a bare `Option<T>`

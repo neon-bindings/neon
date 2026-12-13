@@ -296,7 +296,7 @@ describe("TypeScript declaration generation", () => {
       `Expected Config type, got:\n${declarations}`
     );
     assert.ok(
-      declarations.includes("metadata: Record<string, unknown>"),
+      declarations.includes("metadata: globalThis.Record<string, unknown>"),
       `Expected ts(type) override for metadata, got:\n${declarations}`
     );
   });
@@ -601,16 +601,18 @@ describe("TypeScript declaration generation", () => {
 
   // --- Built-in TypeScript impls for collection/composed types ---
 
+  // This addon declares a JSON type named `Record`, so the global is written
+  // `globalThis.Record` (see "qualifies global types that a JSON type shadows").
   it("emits Record<string, V> for HashMap<K, V>", () => {
     assert.ok(
-      declarations.includes("tsGetScores(): Record<string, number>"),
+      declarations.includes("tsGetScores(): globalThis.Record<string, number>"),
       `Expected HashMap to map to Record, got:\n${declarations}`
     );
   });
 
   it("uses Record<string, V> even for non-string map keys (JSON stringifies keys)", () => {
     assert.ok(
-      declarations.includes("tsGetCounts(): Record<string, number>"),
+      declarations.includes("tsGetCounts(): globalThis.Record<string, number>"),
       `Expected Record<string, number> for HashMap<u32, f64>, got:\n${declarations}`
     );
     assert.ok(
@@ -632,7 +634,9 @@ describe("TypeScript declaration generation", () => {
 
   it("emits Record<K, V[]> for HashMap<K, Vec<V>> (nested generic)", () => {
     assert.ok(
-      declarations.includes("tsGetNested(): Record<string, number[]>"),
+      declarations.includes(
+        "tsGetNested(): globalThis.Record<string, number[]>"
+      ),
       `Expected nested generic, got:\n${declarations}`
     );
   });
@@ -901,22 +905,22 @@ describe("TypeScript declaration generation", () => {
 
   it("declares a class named like a global type under an internal name", () => {
     assert.ok(
-      /^declare class __neon_class_Date \{/m.test(declarations) &&
-        declarations.includes("export { __neon_class_Date as Date };"),
-      `Expected Date declared internally and re-exported, got:\n${declarations}`
+      /^declare class __neon_class_Error \{/m.test(declarations) &&
+        declarations.includes("export { __neon_class_Error as Error };"),
+      `Expected Error declared internally and re-exported, got:\n${declarations}`
     );
-    // References to the class use the internal name; the global stays intact.
+    // References to the class use the internal name; the global stays intact,
+    // and since nothing in the file is declared `Error`, it's written plainly.
     assert.ok(
       declarations.includes(
-        "export declare function tsMakeDateLike(): __neon_class_Date;"
+        "export declare function tsMakeErrorLike(): __neon_class_Error;"
       ) &&
         declarations.includes(
-          "export declare function tsDateMillis(date: Date): number;"
+          "export declare function conformEchoHandleError(x: Error): Error;"
         ),
-      `Expected distinct class and global Date, got:\n${declarations}`
+      `Expected distinct class and global Error, got:\n${declarations}`
     );
-    assert.strictEqual(addon.Date.name, "Date");
-    assert.strictEqual(addon.tsDateMillis(new globalThis.Date(1000)), 1000);
+    assert.strictEqual(addon.Error.name, "Error");
     assert.ok(
       /^declare class __neon_class_ArrayBufferView \{/m.test(declarations) &&
         declarations.includes(
@@ -927,6 +931,25 @@ describe("TypeScript declaration generation", () => {
         ),
       `Expected ArrayBufferView declared internally, got:\n${declarations}`
     );
+  });
+
+  it("qualifies global types that a JSON type shadows", () => {
+    // The file declares JSON types named `Date` and `Record`, so Neon's
+    // references to the globals are written `globalThis.Date` and
+    // `globalThis.Record`; other globals are written plainly.
+    for (const expected of [
+      "export declare function tsJsonDate(date: Date): Date;",
+      "export declare function tsDateMillis(date: globalThis.Date): number;",
+      "export declare function tsJsonRecord(record: Record): Record;",
+      "export declare function conformArgJsonMap(_x: globalThis.Record<string, number>): boolean;",
+      "export declare function conformRetUint8Array(i: number): Uint8Array;",
+    ]) {
+      assert.ok(
+        declarations.includes(expected),
+        `Expected ${expected}, got:\n${declarations}`
+      );
+    }
+    assert.deepStrictEqual(addon.tsJsonDate({ iso: "x" }), { iso: "x" });
   });
 
   it("re-exports a function named eval", () => {
@@ -1136,7 +1159,7 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(
       tsc({
         "ok.ts": [
-          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides, tsDateMillis, tsEchoBuffer } from "./index";',
+          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides, tsDateMillis, tsJsonDate, tsEchoBuffer } from "./index";',
           "const p = createPointFromRust(1, 2);",
           "const n: number = p.x();",
           "const c: PublicName = new PublicName();",
@@ -1144,8 +1167,9 @@ describe("TypeScript declaration generation", () => {
           "const m: number = tsOptionalArg();",
           "const j: number = tsJsonOptionalArg();",
           // The global `Date` still means the global, though the addon
-          // exports a class named `Date`.
+          // exports a JSON type named `Date`.
           "const ms: number = tsDateMillis(new Date());",
+          'const jd = tsJsonDate({ iso: "x" });',
           // Likewise the global `ArrayBufferView`.
           "tsEchoBuffer(new Uint8Array(1));",
           "const o: ParamOverrides = new ParamOverrides();",

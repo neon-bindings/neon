@@ -108,6 +108,14 @@ macro_rules! ts_bare {
     )*};
 }
 
+// ——— Global types ———
+//
+// Every reference to a global type (`Date`, `Promise`, `Uint8Array`, ...) is
+// written `globalThis.Date`, so that a declaration in the file with the same
+// name (a ts-rs type named `Date`, say) can't capture it. The generator then
+// writes each one as plain `Date` unless the file declares a type by that name
+// (see `unqualify_globals`).
+
 // ——— Primitives ———
 
 impl TsFromJs for f64 {
@@ -173,7 +181,7 @@ impl TsIntoJs for () {
 
 #[cfg(feature = "napi-5")]
 ts_bare! {
-    [] crate::types::extract::Date => "Date",
+    [] crate::types::extract::Date => "globalThis.Date",
 }
 
 // ——— Option and Result ———
@@ -296,23 +304,23 @@ macro_rules! ts_typed_array_elem {
 
 /// The typed arrays a `u8` downcast accepts (`TypedArrayType::U8 |
 /// TypedArrayType::U8Clamped`).
-const UINT8_FROM_JS: &str = "Uint8Array | Uint8ClampedArray";
+const UINT8_FROM_JS: &str = "globalThis.Uint8Array | globalThis.Uint8ClampedArray";
 
 impl TsTypedArrayElem for u8 {
-    const TYPED_ARRAY: &'static str = "Uint8Array";
+    const TYPED_ARRAY: &'static str = "globalThis.Uint8Array";
     const TYPED_ARRAY_FROM_JS: &'static str = UINT8_FROM_JS;
 }
 
 ts_typed_array_elem! {
-    i8 => "Int8Array",
-    i16 => "Int16Array",
-    u16 => "Uint16Array",
-    i32 => "Int32Array",
-    u32 => "Uint32Array",
-    f32 => "Float32Array",
-    f64 => "Float64Array",
-    i64 => "BigInt64Array",
-    u64 => "BigUint64Array",
+    i8 => "globalThis.Int8Array",
+    i16 => "globalThis.Int16Array",
+    u16 => "globalThis.Uint16Array",
+    i32 => "globalThis.Int32Array",
+    u32 => "globalThis.Uint32Array",
+    f32 => "globalThis.Float32Array",
+    f64 => "globalThis.Float64Array",
+    i64 => "globalThis.BigInt64Array",
+    u64 => "globalThis.BigUint64Array",
 }
 
 // A bare `Vec<T>` (and `[T; N]` / `&[T]`) of binary elements is a typed array,
@@ -358,16 +366,16 @@ where
 }
 
 ts_bare! {
-    [B] ArrayBuffer<B> => "ArrayBuffer",
-    [T] crate::types::extract::Int8Array<T> => "Int8Array",
-    [T] crate::types::extract::Int16Array<T> => "Int16Array",
-    [T] crate::types::extract::Uint16Array<T> => "Uint16Array",
-    [T] crate::types::extract::Int32Array<T> => "Int32Array",
-    [T] crate::types::extract::Uint32Array<T> => "Uint32Array",
-    [T] crate::types::extract::Float32Array<T> => "Float32Array",
-    [T] crate::types::extract::Float64Array<T> => "Float64Array",
-    [T] crate::types::extract::BigInt64Array<T> => "BigInt64Array",
-    [T] crate::types::extract::BigUint64Array<T> => "BigUint64Array",
+    [B] ArrayBuffer<B> => "globalThis.ArrayBuffer",
+    [T] crate::types::extract::Int8Array<T> => "globalThis.Int8Array",
+    [T] crate::types::extract::Int16Array<T> => "globalThis.Int16Array",
+    [T] crate::types::extract::Uint16Array<T> => "globalThis.Uint16Array",
+    [T] crate::types::extract::Int32Array<T> => "globalThis.Int32Array",
+    [T] crate::types::extract::Uint32Array<T> => "globalThis.Uint32Array",
+    [T] crate::types::extract::Float32Array<T> => "globalThis.Float32Array",
+    [T] crate::types::extract::Float64Array<T> => "globalThis.Float64Array",
+    [T] crate::types::extract::BigInt64Array<T> => "globalThis.BigInt64Array",
+    [T] crate::types::extract::BigUint64Array<T> => "globalThis.BigUint64Array",
 }
 
 // A `Uint8Array<T>` argument also accepts a `Uint8ClampedArray`; a returned one
@@ -380,7 +388,7 @@ impl<T> TsFromJs for crate::types::extract::Uint8Array<T> {
 
 impl<T> TsIntoJs for crate::types::extract::Uint8Array<T> {
     fn ts_into_js() -> Cow<'static, str> {
-        "Uint8Array".into()
+        "globalThis.Uint8Array".into()
     }
 }
 
@@ -559,7 +567,7 @@ pub trait TsValue: Value {
 // merges method signatures, so it would allow `x.toString("hex")`, which
 // ignores the encoding unless `x` is a `Buffer`.) A `Buffer<B>` return creates
 // a `Buffer`.
-const BUFFER_FROM_JS: &str = "ArrayBufferView";
+const BUFFER_FROM_JS: &str = "globalThis.ArrayBufferView";
 
 impl<B> TsFromJs for Buffer<B> {
     fn ts_from_js() -> Cow<'static, str> {
@@ -569,7 +577,7 @@ impl<B> TsFromJs for Buffer<B> {
 
 impl<B> TsIntoJs for Buffer<B> {
     fn ts_into_js() -> Cow<'static, str> {
-        "Buffer".into()
+        "globalThis.Buffer".into()
     }
 }
 
@@ -608,12 +616,12 @@ ts_value! {
     crate::types::JsUndefined => "undefined",
     crate::types::JsArray => "unknown[]",
     crate::types::JsObject => "object",
-    crate::types::JsFunction => "Function",
-    crate::types::JsPromise => "Promise<unknown>",
-    crate::types::JsArrayBuffer => "ArrayBuffer",
-    crate::types::JsError => "Error",
+    crate::types::JsFunction => "globalThis.Function",
+    crate::types::JsPromise => "globalThis.Promise<unknown>",
+    crate::types::JsArrayBuffer => "globalThis.ArrayBuffer",
+    crate::types::JsError => "globalThis.Error",
     #[cfg(feature = "napi-5")]
-    crate::types::JsDate => "Date",
+    crate::types::JsDate => "globalThis.Date",
     #[cfg(feature = "napi-6")]
     crate::types::JsBigInt => "bigint",
 }
@@ -863,7 +871,7 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                 let ret = (func.ret_type)();
                 let ret = if ret == "undefined" { "void" } else { &ret };
                 let ret = if func.is_async {
-                    format!("Promise<{ret}>")
+                    format!("globalThis.Promise<{ret}>")
                 } else {
                     ret.to_string()
                 };
@@ -974,7 +982,7 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                     let ret = (method.ret_type)();
                     let ret = if ret == "undefined" { "void" } else { &ret };
                     let ret_str = if method.is_async {
-                        format!("Promise<{ret}>")
+                        format!("globalThis.Promise<{ret}>")
                     } else {
                         ret.to_string()
                     };
@@ -1064,6 +1072,10 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
         return Err(GenerateError { collisions });
     }
 
+    // The type names the file declares, which would capture a reference to a
+    // global type of the same name.
+    let shadowed: std::collections::BTreeSet<String> = locals.types.keys().cloned().collect();
+
     // `TYPE_METADATA` is in link order, which can vary between builds; sort so
     // the output is deterministic. (Declarations are already ordered by name.)
     functions.sort();
@@ -1137,7 +1149,57 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
     // exports) would still be importable.
     output.push_str("\nexport {};\n");
 
-    Ok(output)
+    Ok(unqualify_globals(&output, &shadowed))
+}
+
+/// Write each `globalThis.X` in `ts` as plain `X`, unless `X` is in
+/// `shadowed` (declared by the file, where a plain `X` would mean that
+/// declaration instead of the global). String literals and comments are left
+/// alone.
+fn unqualify_globals(ts: &str, shadowed: &std::collections::BTreeSet<String>) -> String {
+    const PREFIX: &str = "globalThis.";
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut out = String::with_capacity(ts.len());
+    let mut rest = ts;
+    let mut prev: Option<char> = None;
+    while let Some(c) = rest.chars().next() {
+        // Copy a string literal or comment verbatim.
+        let skip = match c {
+            '\'' | '"' | '`' => {
+                let mut escaped = false;
+                rest[1..]
+                    .char_indices()
+                    .find(|&(_, d)| {
+                        let end = !escaped && d == c;
+                        escaped = !escaped && d == '\\';
+                        end
+                    })
+                    .map_or(rest.len(), |(i, d)| 1 + i + d.len_utf8())
+            }
+            '/' if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
+            '/' if rest.starts_with("/*") => rest.find("*/").map_or(rest.len(), |i| i + 2),
+            _ => 0,
+        };
+        if skip > 0 {
+            out.push_str(&rest[..skip]);
+            prev = rest[..skip].chars().next_back();
+            rest = &rest[skip..];
+            continue;
+        }
+        // (Not a property named `globalThis`, as in `x.globalThis.Error`.)
+        if rest.starts_with(PREFIX) && !prev.is_some_and(|p| is_ident(p) || p == '.') {
+            let after = &rest[PREFIX.len()..];
+            let len = after.find(|c: char| !is_ident(c)).unwrap_or(after.len());
+            if len > 0 && !shadowed.contains(&after[..len]) {
+                rest = after;
+                continue;
+            }
+        }
+        out.push(c);
+        prev = Some(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out
 }
 
 // ——— Collisions ———
@@ -1839,6 +1901,30 @@ mod tests {
     }
 
     #[test]
+    fn unqualify_globals_keeps_shadowed_names_qualified() {
+        let shadowed = ["Date".to_string()].into_iter().collect();
+        assert_eq!(
+            unqualify_globals(
+                "f(d: globalThis.Date, m: globalThis.Record<string, Date>): globalThis.Promise<void>;",
+                &shadowed
+            ),
+            "f(d: globalThis.Date, m: Record<string, Date>): Promise<void>;"
+        );
+        // String literals, comments, and longer identifiers are left alone.
+        assert_eq!(
+            unqualify_globals(
+                "type T = 'globalThis.Uint8Array' | \"it's globalThis.Error\" | x.globalThis.Error; // globalThis.Error\n/* globalThis.Error */ globalThis.Error",
+                &shadowed
+            ),
+            "type T = 'globalThis.Uint8Array' | \"it's globalThis.Error\" | x.globalThis.Error; // globalThis.Error\n/* globalThis.Error */ Error"
+        );
+        assert_eq!(
+            unqualify_globals("'a\\'b' globalThis.Error", &shadowed),
+            "'a\\'b' Error"
+        );
+    }
+
+    #[test]
     fn contains_word_matches_whole_identifiers() {
         assert!(contains_word("x: Buffer", "Buffer"));
         assert!(contains_word("Buffer[]", "Buffer"));
@@ -1924,10 +2010,10 @@ mod tests {
 
     #[test]
     fn bare_vec_is_a_typed_array() {
-        assert_eq!(<Vec<f64>>::ts_from_js(), "Float64Array");
-        assert_eq!(<Vec<u8>>::ts_into_js(), "Uint8Array");
-        assert_eq!(<Vec<i64>>::ts_into_js(), "BigInt64Array");
-        assert_eq!(<[u8; 4]>::ts_into_js(), "Uint8Array");
+        assert_eq!(<Vec<f64>>::ts_from_js(), "globalThis.Float64Array");
+        assert_eq!(<Vec<u8>>::ts_into_js(), "globalThis.Uint8Array");
+        assert_eq!(<Vec<i64>>::ts_into_js(), "globalThis.BigInt64Array");
+        assert_eq!(<[u8; 4]>::ts_into_js(), "globalThis.Uint8Array");
     }
 
     #[test]
@@ -1947,33 +2033,39 @@ mod tests {
     #[test]
     fn uint8_arguments_accept_clamped_arrays() {
         use crate::types::extract::Uint8Array;
-        assert_eq!(<Vec<u8>>::ts_from_js(), "Uint8Array | Uint8ClampedArray");
+        assert_eq!(
+            <Vec<u8>>::ts_from_js(),
+            "globalThis.Uint8Array | globalThis.Uint8ClampedArray"
+        );
         assert_eq!(
             <Uint8Array<Vec<u8>>>::ts_from_js(),
-            "Uint8Array | Uint8ClampedArray"
+            "globalThis.Uint8Array | globalThis.Uint8ClampedArray"
         );
-        assert_eq!(<Uint8Array<Vec<u8>>>::ts_into_js(), "Uint8Array");
+        assert_eq!(<Uint8Array<Vec<u8>>>::ts_into_js(), "globalThis.Uint8Array");
         // A handle can be returned as it came in.
         assert_eq!(
             <Handle<'static, JsTypedArray<u8>>>::ts_into_js(),
-            "Uint8Array | Uint8ClampedArray"
+            "globalThis.Uint8Array | globalThis.Uint8ClampedArray"
         );
-        assert_eq!(<Vec<i8>>::ts_from_js(), "Int8Array");
+        assert_eq!(<Vec<i8>>::ts_from_js(), "globalThis.Int8Array");
     }
 
     #[test]
     fn buffer_arguments_accept_any_view() {
         use crate::types::extract::Buffer;
-        assert_eq!(<Buffer<Vec<u8>>>::ts_from_js(), "ArrayBufferView");
-        assert_eq!(<Buffer<Vec<u8>>>::ts_into_js(), "Buffer");
+        assert_eq!(
+            <Buffer<Vec<u8>>>::ts_from_js(),
+            "globalThis.ArrayBufferView"
+        );
+        assert_eq!(<Buffer<Vec<u8>>>::ts_into_js(), "globalThis.Buffer");
         assert_eq!(
             <Handle<'static, crate::types::JsBuffer>>::ts_from_js(),
-            "ArrayBufferView"
+            "globalThis.ArrayBufferView"
         );
         // A handle can be returned as it came in.
         assert_eq!(
             <Handle<'static, crate::types::JsBuffer>>::ts_into_js(),
-            "ArrayBufferView"
+            "globalThis.ArrayBufferView"
         );
     }
 

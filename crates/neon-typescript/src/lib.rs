@@ -249,6 +249,9 @@ impl<T: TsJson + Ord> TsJson for BTreeSet<T> {
     }
 }
 
+// (`globalThis.Record`, so a declaration named `Record` can't capture it; Neon's
+// generator writes it as plain `Record` when nothing shadows it.)
+//
 // Maps serialize to JSON objects whose keys are *always* strings, regardless of
 // the Rust key type `K` (serde stringifies keys, and JSON has no other kind of
 // object key). So the observable TypeScript shape is always `Record<string, V>`.
@@ -258,7 +261,7 @@ impl<T: TsJson + Ord> TsJson for BTreeSet<T> {
 // `string | number | symbol`).
 impl<K: TsJson, V: TsJson> TsJson for HashMap<K, V> {
     fn ts_json() -> Cow<'static, str> {
-        format!("Record<string, {}>", V::ts_json()).into()
+        format!("globalThis.Record<string, {}>", V::ts_json()).into()
     }
 
     fn ts_json_collect(decls: &mut BTreeMap<String, String>) {
@@ -268,7 +271,7 @@ impl<K: TsJson, V: TsJson> TsJson for HashMap<K, V> {
 
 impl<K: TsJson + Ord, V: TsJson> TsJson for BTreeMap<K, V> {
     fn ts_json() -> Cow<'static, str> {
-        format!("Record<string, {}>", V::ts_json()).into()
+        format!("globalThis.Record<string, {}>", V::ts_json()).into()
     }
 
     fn ts_json_collect(decls: &mut BTreeMap<String, String>) {
@@ -423,11 +426,17 @@ mod tests {
 
     #[test]
     fn maps_ignore_key_type() {
-        assert_eq!(<HashMap<String, f64>>::ts_json(), "Record<string, number>");
-        assert_eq!(<HashMap<u32, f64>>::ts_json(), "Record<string, number>");
+        assert_eq!(
+            <HashMap<String, f64>>::ts_json(),
+            "globalThis.Record<string, number>"
+        );
+        assert_eq!(
+            <HashMap<u32, f64>>::ts_json(),
+            "globalThis.Record<string, number>"
+        );
         assert_eq!(
             <BTreeMap<String, String>>::ts_json(),
-            "Record<string, string>"
+            "globalThis.Record<string, string>"
         );
     }
 

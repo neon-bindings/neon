@@ -40,7 +40,9 @@ pub enum Shape {
 #[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
 pub struct Config {
     pub name: String,
-    #[ts(type = "Record<string, unknown>")]
+    // `globalThis.`, because the file also declares a type named `Record` (see
+    // `JsonRecord`) that a plain `Record` would mean.
+    #[ts(type = "globalThis.Record<string, unknown>")]
     pub metadata: serde_json::Value,
 }
 
@@ -657,26 +659,53 @@ impl StatusHolder {
 }
 
 // A class whose JavaScript name is a global TypeScript type. Declared as
-// `Date`, it would turn the parameter below (a real JS `Date`) into this
-// class, so it's declared under an internal name and re-exported as `Date`.
+// `Error`, it would turn `Handle<JsError>` declarations (a real JS `Error`)
+// into this class, so it's declared under an internal name and re-exported as
+// `Error`.
 #[derive(Clone)]
-pub struct DateLike;
+pub struct ErrorLike;
 
-#[neon::export(class, name = "Date")]
-impl DateLike {
+#[neon::export(class, name = "Error")]
+impl ErrorLike {
     pub fn new() -> Self {
-        DateLike
+        ErrorLike
     }
+}
+
+#[neon::export]
+fn ts_make_error_like() -> ErrorLike {
+    ErrorLike
+}
+
+// JSON types named after global types that Neon's own declarations use. Each
+// hides its global for the whole file, so Neon keeps its references to those
+// globals qualified (`globalThis.Date`). The conformance rows for dates and
+// maps run against these declarations too.
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[ts(rename = "Date")]
+pub struct JsonDate {
+    pub iso: String,
+}
+
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[ts(rename = "Record")]
+pub struct JsonRecord {
+    pub id: f64,
+}
+
+#[neon::export(json)]
+fn ts_json_date(date: JsonDate) -> JsonDate {
+    date
+}
+
+#[neon::export(json)]
+fn ts_json_record(record: JsonRecord) -> JsonRecord {
+    record
 }
 
 #[neon::export]
 fn ts_date_millis(date: neon::types::extract::Date) -> f64 {
     date.0
-}
-
-#[neon::export]
-fn ts_make_date_like() -> DateLike {
-    DateLike
 }
 
 // `ArrayBufferView` appears in buffer argument types, so a class with that
