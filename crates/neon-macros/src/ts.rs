@@ -199,7 +199,7 @@ fn into_js_probe(ty: &syn::Type) -> TsTokens {
 /// The first generic type argument of a path type whose last segment is
 /// `name`, e.g. `T` for `Json<T>` or `neon::types::extract::Json<T>`.
 fn first_type_arg(ty: &syn::Type, names: &[&str]) -> Option<syn::Type> {
-    let syn::Type::Path(type_path) = ty else {
+    let syn::Type::Path(type_path) = ungroup(ty) else {
         return None;
     };
     if type_path.qself.is_some() {
@@ -231,8 +231,21 @@ fn peel_result(ty: &syn::Type) -> Option<syn::Type> {
 
 /// The referent of a reference type, or the type itself.
 fn peel_reference(ty: &syn::Type) -> syn::Type {
-    match ty {
+    match ungroup(ty) {
         syn::Type::Reference(r) => (*r.elem).clone(),
-        other => other.clone(),
+        _ => ty.clone(),
     }
+}
+
+/// `ty` without the invisible delimiters around it. A type that reaches the
+/// macro through a `macro_rules!` `$ty` fragment is wrapped in a
+/// `Type::Group`, which would otherwise hide `Json<T>` and the other shapes the
+/// macro recognizes. Only the outer groups are looked through, where a type is
+/// inspected: a group inside a type can be load-bearing (it keeps a
+/// `dyn A + B` fragment together in `&$ty`), so types are emitted unchanged.
+fn ungroup(mut ty: &syn::Type) -> &syn::Type {
+    while let syn::Type::Group(group) = ty {
+        ty = &group.elem;
+    }
+    ty
 }

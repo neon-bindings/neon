@@ -928,6 +928,20 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(addon.eval(), 7);
   });
 
+  it("looks through types written in macro_rules! exports", () => {
+    for (const decl of [
+      "export declare function tsMacroJsonOption(_x?: number | null): number;",
+      // `PreludeOptions` only derives ts-rs's `TS`: describing it needs the
+      // `Option<Json<T>>` look-through.
+      "export declare function tsMacroOptionJson(_x?: PreludeOptions | null): number;",
+    ]) {
+      assert.ok(
+        declarations.includes(decl),
+        `Expected ${decl}, got:\n${declarations}`
+      );
+    }
+  });
+
   it("re-exports a function whose name is a reserved word", () => {
     assert.ok(
       declarations.includes(
