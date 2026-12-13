@@ -696,6 +696,18 @@ failure surfaces where the declarations are extracted. Neon doesn't rename anyth
 itself, since the types are written by name into other declarations, and a
 generated name would be an unpredictable part of the API.
 
+**Supported TypeScript versions.** The generated declarations type-check with
+TypeScript 4.5 and later, under `strict`. That was verified against the full output
+of the test addon, which covers every shape Neon emits, with TypeScript 4.5, 4.7,
+4.9, 5.0, and 5.9 (older versions produced no errors in the declarations, but
+couldn't be checked cleanly, since no version of `@types/node` parses on them). One
+behavior differs by version: before TypeScript 5.9, `ArrayBuffer` arguments are less
+strict, accepting a typed array that Neon rejects at runtime, which is the allowed
+direction (see [Bare shapes](#where-type-information-comes-from)). CI checks the
+output with the TypeScript version the repository's lockfile pins (currently 5.9);
+the conformance test requires at least 5.9, but that's a requirement of Neon's own
+test suite, not of code consuming the declarations.
+
 **Auto-attach.** When the `typescript` feature is on, Neon attaches the generated
 declarations to the addon's module exports under `Symbol.for("neon:types")` during
 module init, so a small Node script can extract them without a Rust-side shim:
