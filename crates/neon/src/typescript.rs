@@ -552,10 +552,14 @@ pub trait TsValue: Value {
     fn ts_value_collect(_decls: &mut BTreeMap<String, String>) {}
 }
 
-// N-API's buffer check (`napi_is_buffer`) accepts any array-buffer view on
-// current Node versions, including typed arrays and `DataView`, so a buffer
-// argument is declared as one. A `Buffer<B>` return creates a `Buffer`.
-const BUFFER_FROM_JS: &str = "Buffer | ArrayBufferView";
+// N-API's buffer check (`napi_is_buffer`) accepts any array-buffer view,
+// including typed arrays and `DataView` (it has since Node-API's first
+// release), so a buffer argument is declared as one. (Not `Buffer |
+// ArrayBufferView`: it's the same set of values, but on a union TypeScript
+// merges method signatures, so it would allow `x.toString("hex")`, which
+// ignores the encoding unless `x` is a `Buffer`.) A `Buffer<B>` return creates
+// a `Buffer`.
+const BUFFER_FROM_JS: &str = "ArrayBufferView";
 
 impl<B> TsFromJs for Buffer<B> {
     fn ts_from_js() -> Cow<'static, str> {
@@ -1960,16 +1964,16 @@ mod tests {
     #[test]
     fn buffer_arguments_accept_any_view() {
         use crate::types::extract::Buffer;
-        assert_eq!(<Buffer<Vec<u8>>>::ts_from_js(), "Buffer | ArrayBufferView");
+        assert_eq!(<Buffer<Vec<u8>>>::ts_from_js(), "ArrayBufferView");
         assert_eq!(<Buffer<Vec<u8>>>::ts_into_js(), "Buffer");
         assert_eq!(
             <Handle<'static, crate::types::JsBuffer>>::ts_from_js(),
-            "Buffer | ArrayBufferView"
+            "ArrayBufferView"
         );
         // A handle can be returned as it came in.
         assert_eq!(
             <Handle<'static, crate::types::JsBuffer>>::ts_into_js(),
-            "Buffer | ArrayBufferView"
+            "ArrayBufferView"
         );
     }
 

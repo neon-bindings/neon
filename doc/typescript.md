@@ -295,8 +295,8 @@ conversion:
 | `Vec<T>` (`[T; N]`, `&[T]` for returns), `T: Binary` | the typed array (`Float64Array`, `BigInt64Array`, …; `u8` is `Uint8Array \| Uint8ClampedArray`) | the typed array (`Uint8Array` for `u8`) |
 | `Array<T>` | `Item[]` (a native JS array) | same |
 | `ArrayBuffer<B>`, typed-array wrappers | `ArrayBuffer`, `Int8Array`, … (`Uint8Array<T>` is `Uint8Array \| Uint8ClampedArray`) | `ArrayBuffer`, `Int8Array`, `Uint8Array`, … |
-| `Buffer<B>` | `Buffer \| ArrayBufferView` | `Buffer` |
-| `Handle<JsX>`, `Root<JsX>` | the JS type (`string`, `object`, `Date`, `bigint`, …; `JsValue` is `unknown \| undefined`, `JsBuffer` is `Buffer \| ArrayBufferView`, `JsTypedArray<u8>` is `Uint8Array \| Uint8ClampedArray`) | the same, since a handle can be returned as it came in (`JsValue` is `unknown`) |
+| `Buffer<B>` | `ArrayBufferView` | `Buffer` |
+| `Handle<JsX>`, `Root<JsX>` | the JS type (`string`, `object`, `Date`, `bigint`, …; `JsValue` is `unknown \| undefined`, `JsBuffer` is `ArrayBufferView`, `JsTypedArray<u8>` is `Uint8Array \| Uint8ClampedArray`) | the same, since a handle can be returned as it came in (`JsValue` is `unknown`) |
 | `Boxed<T>`, `Arc<T>`, `Rc<T>`, `RefCell<T>`, `Ref<T>`, `RefMut<T>` | a branded box (see [Boxed types](#boxed-types)) | same |
 | `Json<T>` (nested inside another bare type) | `T`'s JSON shape | same |
 | a class | the class name | the class name |
@@ -318,15 +318,34 @@ it though Neon's downcast rejects them; for a consumer on such a version, the
 declaration is wider, which is the allowed direction.
 
 A buffer argument (`Buffer<B>`, `Handle<JsBuffer>`) is declared
-`Buffer | ArrayBufferView`, because N-API's buffer check, `napi_is_buffer`, accepts
-any array-buffer view on current Node versions, including other typed arrays and
-`DataView`. Declaring only `Buffer` would make TypeScript reject calls that work. On
-older Node versions, which accept only buffers, the declaration is wider instead,
-which is the allowed direction. A returned `Buffer<B>` creates a `Buffer`, so it's
-declared `Buffer`. A returned `Handle<JsBuffer>` or `Root<JsBuffer>` is declared
-`Buffer | ArrayBufferView`, because it may be a handle that came in as an argument;
-a function that creates a new buffer and wants callers to see `Buffer` can return
-`Buffer<B>` instead.
+`ArrayBufferView`, because N-API's buffer check, `napi_is_buffer`, accepts
+any array-buffer view, including other typed arrays and `DataView`. It always has:
+Node-API's first release (Node 8.0.0) already shipped with Node's internal buffer
+check accepting any view, and Node now documents that `napi_is_buffer` accepts a
+`Uint8Array`. Declaring only `Buffer` would make TypeScript reject calls that work.
+A returned `Buffer<B>` creates a `Buffer`, so it's declared `Buffer`. A returned
+`Handle<JsBuffer>` or `Root<JsBuffer>` is declared `ArrayBufferView`, because it may
+be a handle that came in as an argument. A caller that knows it got a `Buffer` can
+narrow with `Buffer.isBuffer(x)` or `x instanceof Buffer`, and a function that
+creates a new buffer and wants callers to see `Buffer` can return `Buffer<B>`
+instead.
+
+The declaration is `ArrayBufferView`, not `Buffer | ArrayBufferView`. The two admit
+the same values, since every `Buffer` is an `ArrayBufferView`, but TypeScript merges
+the method signatures of a union's members, so the union would allow
+`x.toString("hex")`, whose encoding argument only a `Buffer` honors (a `Uint8Array`
+ignores it and returns its comma-separated elements). `ArrayBufferView` rejects that
+call until `x` has been narrowed to `Buffer`.
+
+*Alternative considered:* tighten `JsBuffer`'s downcast to match `Buffer.isBuffer`
+(`instanceof Buffer`), so that both directions could be declared `Buffer` exactly.
+Every `JsBuffer` constructor already creates a real `Buffer`; only the downcast is
+loose. But that would change runtime behavior Neon has had since it moved to
+Node-API: code passing a `Uint8Array` (as `TextEncoder`, web streams, and `fetch`
+produce) to a function taking a buffer would start throwing, against the direction
+of both Node and the ecosystem. Functions that want "any bytes" can already take
+`Uint8Array<T>`, `Vec<u8>`, or `Handle<JsTypedArray<u8>>`, all of which accept a
+`Buffer` too.
 
 Likewise, Neon's `u8` typed-array downcast accepts a `Uint8ClampedArray` as well as
 a `Uint8Array`, so a `u8` typed-array argument (`Vec<u8>`, `Uint8Array<T>`,
