@@ -670,3 +670,10 @@ fn ts_date_millis(date: neon::types::extract::Date) -> f64 {
 fn ts_make_date_like() -> DateLike {
     DateLike
 }
+
+// Strict mode forbids `eval` and `arguments` as bindings, so a function
+// exported as `eval` is declared under an internal name and re-exported.
+#[neon::export(name = "eval")]
+fn ts_eval_export() -> f64 {
+    7.0
+}

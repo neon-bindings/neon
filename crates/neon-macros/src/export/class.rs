@@ -35,22 +35,16 @@ pub(super) fn export(meta: meta::Meta, input: syn::ItemImpl) -> proc_macro::Toke
     // so it must be an identifier. The export name is only a property key, so
     // it can be any string.
     if let Some(class_name) = js_class_name {
-        if !crate::name::is_valid_js_identifier(&class_name.value()) {
+        if let Some(error) = crate::name::js_class_name_error(&class_name.value()) {
             let hint = if meta.class_name.is_none() {
                 " (this `name` sets both the class name and the export name; use \
                  `class(name = \"...\")` to give the class a different name)"
             } else {
                 ""
             };
-            return syn::Error::new(
-                class_name.span(),
-                format!(
-                    "class name `{}` is not a valid JavaScript identifier{hint}",
-                    class_name.value()
-                ),
-            )
-            .into_compile_error()
-            .into();
+            return syn::Error::new(class_name.span(), format!("{error}{hint}"))
+                .into_compile_error()
+                .into();
         }
     }
     let js_class_name = js_class_name.map(syn::LitStr::value);

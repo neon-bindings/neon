@@ -167,6 +167,24 @@ pub(crate) fn is_valid_js_identifier(name: &str) -> bool {
     )
 }
 
+/// Why `name` can't name a class in the generated JavaScript, if it can't. A
+/// class name is a binding in a class declaration, which is strict-mode code,
+/// so beyond being an identifier it can't be `eval` or `arguments`.
+pub(crate) fn js_class_name_error(name: &str) -> Option<String> {
+    if matches!(name, "eval" | "arguments") {
+        Some(format!(
+            "class name `{name}` isn't allowed: classes are strict-mode code, where `eval` \
+             and `arguments` can't be bindings"
+        ))
+    } else if !is_valid_js_identifier(name) {
+        Some(format!(
+            "class name `{name}` is not a valid JavaScript identifier"
+        ))
+    } else {
+        None
+    }
+}
+
 /// `s` as a JavaScript string literal, for splicing into generated JS source.
 pub(crate) fn js_string_literal(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);

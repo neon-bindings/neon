@@ -885,7 +885,27 @@ pub(crate) fn class_with_options(
             panic!("class must be implemented for a type name");
         }
     };
-    let class_name = custom_class_name.unwrap_or_else(|| class_ident.to_string());
+    let class_name = match custom_class_name {
+        // Already checked by `#[neon::export(class(...))]`, with its own span.
+        Some(name) => name,
+        // The class is named after the Rust type, which can still be a name
+        // JavaScript rejects (a type named `eval`, or a raw identifier).
+        None => {
+            let name = class_ident.to_string();
+            if let Some(error) = crate::name::js_class_name_error(&name) {
+                return syn::Error::new(
+                    class_ident.span(),
+                    format!(
+                        "{error}; rename the type, or export it under another class name with \
+                         `#[neon::export(class(name = \"...\"))]`"
+                    ),
+                )
+                .into_compile_error()
+                .into();
+            }
+            name
+        }
+    };
 
     // Group the items into `const` and `fn` categories
     let ClassItems {

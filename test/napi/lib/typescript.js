@@ -907,6 +907,15 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(addon.tsDateMillis(new globalThis.Date(1000)), 1000);
   });
 
+  it("re-exports a function named eval", () => {
+    assert.ok(
+      declarations.includes("declare function __neon_export_eval(): number;") &&
+        declarations.includes("export { __neon_export_eval as eval };"),
+      `Expected an aliased eval export, got:\n${declarations}`
+    );
+    assert.strictEqual(addon.eval(), 7);
+  });
+
   it("re-exports a function whose name is a reserved word", () => {
     assert.ok(
       declarations.includes(

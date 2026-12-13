@@ -1138,6 +1138,10 @@ fn abbreviate(decl: &str) -> String {
 /// Words that can't be used as a binding name (a function or parameter name)
 /// in a TypeScript module, which is always strict mode.
 const RESERVED_WORDS: &[&str] = &[
+    // Not keywords, but strict mode (which a module always is) forbids them as
+    // bindings: `export declare function eval()` is TS1215.
+    "arguments",
+    "eval",
     "await",
     "break",
     "case",
@@ -1741,6 +1745,18 @@ mod tests {
             decls.get("BoxedArcDatabase").map(String::as_str),
             Some("interface BoxedArcDatabase { readonly [__neon_tag]: 'Arc<Database>' }")
         );
+    }
+
+    #[test]
+    fn strict_mode_names_arent_bindings() {
+        // `export declare function eval()` is TS1215 in a module.
+        assert_eq!(
+            export_function("eval", "(): void;"),
+            "declare function __neon_export_eval(): void;\nexport { __neon_export_eval as eval };"
+        );
+        assert_eq!(param_name("arguments", 0), "arguments_");
+        // As a member name, `eval` is fine.
+        assert_eq!(property_name("eval"), "eval");
     }
 
     #[test]
