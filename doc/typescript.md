@@ -59,14 +59,15 @@ Precisely:
   [Alternatives considered §9](#alternatives-considered)), so an unusual but valid
   call may need a cast. Any other mismatch is a bug.
 
-The documented cases are `object` and `ArrayBuffer` (in
+The documented cases are `object` (in
 [Where type information comes from](#where-type-information-comes-from)), map keys
 (in [Serde fidelity](#serde-fidelity-is-the-generators-concern)), and §9, including
 JSON arguments' `JSON.stringify` conversion. The TypeScript conformance test
 (`test/napi/lib/conformance.js`) checks the rule for every shape Neon owns: it calls
 each conversion with a set of sample values, asks `tsc` whether each is allowed by
 the generated declaration, and fails on any difference not listed, with its reason,
-in its table of exceptions. Two known
+in its table of exceptions. (It runs with the TypeScript version the repository's
+lockfile pins, and checks that it's at least 5.9.) Two known
 return-type mismatches come from outside Neon's own conversions, and both are
 documented under [Serde fidelity](#serde-fidelity-is-the-generators-concern): a
 ts-rs field with `skip_serializing_if` but no `default` is declared required though
@@ -308,9 +309,10 @@ and tricks like `object & { call?: never }` reject real objects with a `call`
 property. So a function passed where a `JsObject` is expected type-checks and throws.
 As a return type, `object` is simply wider than what's produced, which is safe.
 
-`ArrayBuffer` arguments are similar: TypeScript compares `ArrayBuffer` structurally,
-so a typed array or `Buffer` is assignable to it, though Neon's downcast rejects
-them. The declaration is the right type; TypeScript just can't make it exact.
+`ArrayBuffer` arguments are exact with TypeScript 5.9 and later. Earlier versions
+compared `ArrayBuffer` structurally, so a typed array or `Buffer` was assignable to
+it though Neon's downcast rejects them; for a consumer on such a version, the
+declaration is wider, which is the allowed direction.
 
 A buffer argument (`Buffer<B>`, `Handle<JsBuffer>`) is declared
 `Buffer | ArrayBufferView`, because N-API's buffer check, `napi_is_buffer`, accepts

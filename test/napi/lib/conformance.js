@@ -84,11 +84,6 @@ const OMITTED = "(omitted)";
 const OBJECT_ADMITS_FUNCTIONS =
   "TypeScript's `object` includes functions, which Neon's object downcast " +
   "rejects; TypeScript can't express 'an object but not a function'.";
-const ARRAY_BUFFER_IS_STRUCTURAL =
-  "TypeScript compares `ArrayBuffer` structurally, so typed arrays and " +
-  "Buffers are assignable to it; the declaration is right, but TypeScript " +
-  "can't make it exact.";
-
 // JSON arguments: declared narrower than the runtime (Alternatives considered
 // section 9).
 const JSON_STRINGIFY =
@@ -109,13 +104,6 @@ const EXCEPTIONS = [
     sample: "() => {}",
     reason: OBJECT_ADMITS_FUNCTIONS,
   })),
-  ...["conformArgArrayBuffer", "conformArgHandleArrayBuffer"].flatMap((name) =>
-    ["Uint8Array", "Float64Array", "BigInt64Array", "Buffer"].map((sample) => ({
-      name,
-      sample,
-      reason: ARRAY_BUFFER_IS_STRUCTURAL,
-    }))
-  ),
   ...[
     ["conformArgJsonMap", "Uint8Array"],
     ["conformArgJsonMap", "Float64Array"],
@@ -328,6 +316,19 @@ function describeCase(c) {
 
 describe("TypeScript conformance", function () {
   this.timeout(120000);
+
+  // The checks depend on the TypeScript version: before 5.9, for example,
+  // TypeScript compared `ArrayBuffer` structurally, so typed arrays were
+  // assignable to it. The expectations here are for the version this repo
+  // pins in its lockfile.
+  before(() => {
+    const { version } = require("typescript");
+    const [major, minor] = version.split(".").map(Number);
+    assert.ok(
+      major > 5 || (major === 5 && minor >= 9),
+      `TypeScript conformance expects TypeScript 5.9 or later, found ${version}; run \`npm ci\``
+    );
+  });
 
   it("declarations match runtime behavior, except where documented", () => {
     const found = differences();
