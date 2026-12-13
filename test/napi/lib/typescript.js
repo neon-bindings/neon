@@ -12,7 +12,7 @@ describe("TypeScript declaration generation", () => {
   it("references Node's types when it uses Buffer", () => {
     assert.ok(
       declarations.includes(
-        "export declare function tsEchoBuffer(b: Buffer): Buffer;"
+        "export declare function tsEchoBuffer(b: Buffer | ArrayBufferView): Buffer;"
       ),
       `Expected tsEchoBuffer declaration, got:\n${declarations}`
     );

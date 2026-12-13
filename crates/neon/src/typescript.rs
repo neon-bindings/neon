@@ -156,9 +156,12 @@ impl TsIntoJs for &String {
 }
 
 // Extracting `()` is infallible and ignores its argument.
+// A `()` argument is ignored, so any value is accepted, including an omitted
+// argument. `unknown | undefined` (rather than `unknown`, which a fallback
+// also produces) lets the generator declare it optional when it can.
 impl TsFromJs for () {
     fn ts_from_js() -> Cow<'static, str> {
-        "unknown".into()
+        "unknown | undefined".into()
     }
 }
 
@@ -342,7 +345,6 @@ where
 
 ts_bare! {
     [B] ArrayBuffer<B> => "ArrayBuffer",
-    [B] Buffer<B> => "Buffer",
     [T] crate::types::extract::Int8Array<T> => "Int8Array",
     [T] crate::types::extract::Uint8Array<T> => "Uint8Array",
     [T] crate::types::extract::Int16Array<T> => "Int16Array",
@@ -502,7 +504,51 @@ ts_boxed! {
 pub trait TsValue: Value {
     fn ts_value() -> Cow<'static, str>;
 
+    /// The type as an argument, if it differs: `JsValue` accepts anything,
+    /// including an omitted argument, so it's `unknown | undefined` (which the
+    /// generator declares as an optional parameter when it can).
+    fn ts_value_from_js() -> Cow<'static, str> {
+        Self::ts_value()
+    }
+
     fn ts_value_collect(_decls: &mut BTreeMap<String, String>) {}
+}
+
+// N-API's buffer check (`napi_is_buffer`) accepts any array-buffer view on
+// current Node versions, including typed arrays and `DataView`, so a buffer
+// argument is declared as one; a returned buffer is always a `Buffer`.
+const BUFFER_ARGUMENT: &str = "Buffer | ArrayBufferView";
+
+impl<B> TsFromJs for Buffer<B> {
+    fn ts_from_js() -> Cow<'static, str> {
+        BUFFER_ARGUMENT.into()
+    }
+}
+
+impl<B> TsIntoJs for Buffer<B> {
+    fn ts_into_js() -> Cow<'static, str> {
+        "Buffer".into()
+    }
+}
+
+impl TsValue for crate::types::JsBuffer {
+    fn ts_value() -> Cow<'static, str> {
+        "Buffer".into()
+    }
+
+    fn ts_value_from_js() -> Cow<'static, str> {
+        BUFFER_ARGUMENT.into()
+    }
+}
+
+impl TsValue for crate::types::JsValue {
+    fn ts_value() -> Cow<'static, str> {
+        "unknown".into()
+    }
+
+    fn ts_value_from_js() -> Cow<'static, str> {
+        "unknown | undefined".into()
+    }
 }
 
 macro_rules! ts_value {
@@ -515,7 +561,6 @@ macro_rules! ts_value {
 }
 
 ts_value! {
-    crate::types::JsValue => "unknown",
     crate::types::JsString => "string",
     crate::types::JsNumber => "number",
     crate::types::JsBoolean => "boolean",
@@ -526,7 +571,6 @@ ts_value! {
     crate::types::JsFunction => "Function",
     crate::types::JsPromise => "Promise<unknown>",
     crate::types::JsArrayBuffer => "ArrayBuffer",
-    crate::types::JsBuffer => "Buffer",
     crate::types::JsError => "Error",
     #[cfg(feature = "napi-5")]
     crate::types::JsDate => "Date",
@@ -556,7 +600,7 @@ impl<T: 'static> TsValue for JsBox<T> {
 
 impl<'cx, V: TsValue> TsFromJs for Handle<'cx, V> {
     fn ts_from_js() -> Cow<'static, str> {
-        V::ts_value()
+        V::ts_value_from_js()
     }
 
     fn ts_from_js_collect(decls: &mut BTreeMap<String, String>) {
@@ -576,7 +620,7 @@ impl<'cx, V: TsValue> TsIntoJs for Handle<'cx, V> {
 
 impl<O: Object + TsValue> TsFromJs for Root<O> {
     fn ts_from_js() -> Cow<'static, str> {
-        O::ts_value()
+        O::ts_value_from_js()
     }
 
     fn ts_from_js_collect(decls: &mut BTreeMap<String, String>) {
@@ -1851,9 +1895,33 @@ mod tests {
     }
 
     #[test]
+    fn buffer_arguments_accept_any_view() {
+        use crate::types::extract::Buffer;
+        assert_eq!(<Buffer<Vec<u8>>>::ts_from_js(), "Buffer | ArrayBufferView");
+        assert_eq!(<Buffer<Vec<u8>>>::ts_into_js(), "Buffer");
+        assert_eq!(
+            <Handle<'static, crate::types::JsBuffer>>::ts_from_js(),
+            "Buffer | ArrayBufferView"
+        );
+        assert_eq!(
+            <Handle<'static, crate::types::JsBuffer>>::ts_into_js(),
+            "Buffer"
+        );
+    }
+
+    #[test]
     fn unit() {
         assert_eq!(<()>::ts_into_js(), "undefined");
-        assert_eq!(<()>::ts_from_js(), "unknown");
+        // Any argument is ignored, including an omitted one.
+        assert_eq!(<()>::ts_from_js(), "unknown | undefined");
+        assert_eq!(
+            <Handle<'static, crate::types::JsValue>>::ts_from_js(),
+            "unknown | undefined"
+        );
+        assert_eq!(
+            <Handle<'static, crate::types::JsValue>>::ts_into_js(),
+            "unknown"
+        );
     }
 
     #[test]
