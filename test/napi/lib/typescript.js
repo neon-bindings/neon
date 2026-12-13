@@ -860,6 +860,18 @@ describe("TypeScript declaration generation", () => {
       `Expected tsCallCallback to take ${make[1]}, got:\n${declarations}`
     );
     assert.strictEqual(addon.tsCallCallback(addon.tsMakeCallback(), "four"), 4);
+    // Elided lifetimes in a signature are higher-ranked: the same type, and
+    // the same brand, as the explicit `for<'a>` form.
+    assert.ok(
+      declarations.includes(
+        `export declare function tsCallCallbackElided(f: ${make[1]}, s: string): number;`
+      ),
+      `Expected tsCallCallbackElided to take ${make[1]}, got:\n${declarations}`
+    );
+    assert.strictEqual(
+      addon.tsCallCallbackElided(addon.tsMakeCallback(), "five!"),
+      5
+    );
   });
 
   it("keeps repaired parameter names distinct", () => {

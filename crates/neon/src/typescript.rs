@@ -412,7 +412,7 @@ fn boxed_name<P: ?Sized>() -> Cow<'static, str> {
 }
 
 /// Collect the branded-interface declaration for a `JsBox<P>`.
-fn boxed_collect<P: ?Sized>(decls: &mut BTreeMap<String, String>) {
+fn boxed_collect<P: ?Sized + 'static>(decls: &mut BTreeMap<String, String>) {
     let short = short_type_name::<P>();
     let name = format!("Boxed{}", sanitize_identifier(&short));
     let decl = format!(
@@ -422,11 +422,17 @@ fn boxed_collect<P: ?Sized>(decls: &mut BTreeMap<String, String>) {
     neon_typescript::insert_decl(decls, name.clone(), decl);
     // The brand drops module paths, so `a::Database` and `b::Database` would
     // get identical declarations and silently become interchangeable. Record
-    // which payload type owns the brand, so that's reported as a conflict.
+    // which payload type owns the brand, so that's reported as a conflict. The
+    // owner is identified by `TypeId`, which is what the box's runtime check
+    // compares; `type_name` isn't guaranteed to be unique.
     neon_typescript::insert_decl(
         decls,
         format!("{BRAND_OWNER_PREFIX}{name}"),
-        std::any::type_name::<P>().to_string(),
+        format!(
+            "{}{BRAND_OWNER_ID_SEPARATOR}{:?}",
+            std::any::type_name::<P>(),
+            std::any::TypeId::of::<P>()
+        ),
     );
 }
 
@@ -448,6 +454,9 @@ fn single_quoted(s: &str) -> String {
     out.push('\'');
     out
 }
+
+/// Separates a brand owner's displayed type name from its `TypeId`.
+const BRAND_OWNER_ID_SEPARATOR: char = '\u{1}';
 
 /// Records which boxed payload type a brand belongs to (see `boxed_collect`).
 /// Like every key starting with `!`, it's bookkeeping, not a declaration.
@@ -471,16 +480,18 @@ macro_rules! ts_boxed {
     )*};
 }
 
+// A `JsBox<P>` requires `P: 'static`, and so do these (the brand's owner is
+// recorded by `TypeId`).
 ts_boxed! {
-    [T] Boxed<T> => T,
-    [T] Arc<T> => Arc<T>,
-    [T] Rc<T> => Rc<T>,
+    [T: 'static] Boxed<T> => T,
+    [T: 'static] Arc<T> => Arc<T>,
+    [T: 'static] Rc<T> => Rc<T>,
     // `&RefCell<T>`, `Ref<T>`, and `RefMut<T>` arguments all borrow from a
     // `JsBox<RefCell<T>>`, which is what returning a `RefCell<T>` produces.
-    [T] RefCell<T> => RefCell<T>,
-    [T] &RefCell<T> => RefCell<T>,
-    ['a, T] Ref<'a, T> => RefCell<T>,
-    ['a, T] RefMut<'a, T> => RefCell<T>,
+    [T: 'static] RefCell<T> => RefCell<T>,
+    [T: 'static] &RefCell<T> => RefCell<T>,
+    ['a, T: 'static] Ref<'a, T> => RefCell<T>,
+    ['a, T: 'static] RefMut<'a, T> => RefCell<T>,
 }
 
 // ——— Handles ———
@@ -915,7 +926,14 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
         collisions.push(match name.strip_prefix(BRAND_OWNER_PREFIX) {
             Some(brand) => format!(
                 "`{brand}` is the boxed type of more than one Rust type: {}",
-                list(versions.iter().map(|ty| format!("`{ty}`")))
+                list(versions.iter().map(|owner| {
+                    // Show the type name, not the `TypeId` recorded with it.
+                    let name = owner
+                        .split(BRAND_OWNER_ID_SEPARATOR)
+                        .next()
+                        .unwrap_or(owner);
+                    format!("`{name}`")
+                }))
             ),
             None => format!(
                 "two different types are both declared as `{name}`: {}",
@@ -1582,6 +1600,31 @@ mod tests {
                  `{first}` and `{second}`"
             )]
         );
+    }
+
+    fn boxed_any_str_fn(decls: &mut BTreeMap<String, String>) {
+        <Arc<fn(&str) -> u32>>::ts_into_js_collect(decls);
+    }
+
+    fn boxed_static_str_fn(decls: &mut BTreeMap<String, String>) {
+        <Arc<fn(&'static str) -> u32>>::ts_into_js_collect(decls);
+    }
+
+    #[test]
+    fn boxed_types_differing_in_lifetimes_get_distinct_brands() {
+        // `fn(&str)` is higher-ranked (`for<'a> fn(&'a str)`), a different
+        // type, and a different box at runtime, from `fn(&'static str)`.
+        assert_ne!(
+            <Arc<fn(&str) -> u32>>::ts_into_js(),
+            <Arc<fn(&'static str) -> u32>>::ts_into_js()
+        );
+        let metas = [
+            function("first", boxed_any_str_fn),
+            function("second", boxed_static_str_fn),
+            // The same type reached twice is fine.
+            function("third", boxed_any_str_fn),
+        ];
+        assert_eq!(collisions(&metas), Vec::<String>::new());
     }
 
     #[test]

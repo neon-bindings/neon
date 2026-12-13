@@ -241,9 +241,14 @@ pub(crate) fn type_needs_fallback(ty: &syn::Type) -> bool {
 /// be used as a type parameter in a `static fn` metadata closure. Returns a
 /// new owned `Type`.
 ///
-/// Lifetimes introduced by a higher-ranked binder (`for<'a> fn(&'a str)`,
-/// `dyn for<'a> Fn(&'a str)`) are left alone, along with their uses: they're
-/// bound inside the type, and `for<'static>` isn't valid Rust.
+/// Lifetimes that are bound inside the type are left alone:
+///
+/// - those introduced by a higher-ranked binder (`for<'a> fn(&'a str)`,
+///   `dyn for<'a> Fn(&'a str)`), along with their uses (`for<'static>` isn't
+///   valid Rust);
+/// - elided lifetimes (and `'_`) in a function pointer or `Fn(...)` signature,
+///   which are implicitly higher-ranked: `fn(&str)` is
+///   `for<'a> fn(&'a str)`, a different type from `fn(&'static str)`.
 pub(crate) fn substitute_lifetimes_with_static(ty: &syn::Type) -> syn::Type {
     use syn::visit_mut::VisitMut;
 
@@ -251,6 +256,9 @@ pub(crate) fn substitute_lifetimes_with_static(ty: &syn::Type) -> syn::Type {
     struct Rewriter {
         /// Lifetimes bound by the enclosing `for<...>` binders.
         bound: Vec<syn::Ident>,
+        /// How many function signatures (`fn(...)` or `Fn(...)`) enclose the
+        /// current position, where elided lifetimes are higher-ranked.
+        in_signature: usize,
     }
 
     impl Rewriter {
@@ -275,13 +283,14 @@ pub(crate) fn substitute_lifetimes_with_static(ty: &syn::Type) -> syn::Type {
 
     impl VisitMut for Rewriter {
         fn visit_lifetime_mut(&mut self, lt: &mut syn::Lifetime) {
-            if !self.bound.contains(&lt.ident) {
+            let elided_in_signature = self.in_signature > 0 && lt.ident == "_";
+            if !self.bound.contains(&lt.ident) && !elided_in_signature {
                 lt.ident = syn::Ident::new("static", lt.ident.span());
             }
         }
 
         fn visit_type_reference_mut(&mut self, r: &mut syn::TypeReference) {
-            if r.lifetime.is_none() {
+            if r.lifetime.is_none() && self.in_signature == 0 {
                 r.lifetime = Some(syn::Lifetime::new(
                     "'static",
                     proc_macro2::Span::call_site(),
@@ -295,11 +304,25 @@ pub(crate) fn substitute_lifetimes_with_static(ty: &syn::Type) -> syn::Type {
         fn visit_type_bare_fn_mut(&mut self, f: &mut syn::TypeBareFn) {
             let binder = f.lifetimes.clone();
             self.with_binder(binder.as_ref(), |this| {
+                this.in_signature += 1;
                 for input in &mut f.inputs {
                     this.visit_bare_fn_arg_mut(input);
                 }
                 this.visit_return_type_mut(&mut f.output);
+                this.in_signature -= 1;
             });
+        }
+
+        // `Fn(&str) -> u32` (in `dyn Fn(...)` or `Box<dyn FnMut(...)>`): the
+        // parenthesized sugar is a signature, so its elided lifetimes are
+        // higher-ranked too.
+        fn visit_parenthesized_generic_arguments_mut(
+            &mut self,
+            args: &mut syn::ParenthesizedGenericArguments,
+        ) {
+            self.in_signature += 1;
+            syn::visit_mut::visit_parenthesized_generic_arguments_mut(self, args);
+            self.in_signature -= 1;
         }
 
         // `dyn for<'a> Fn(&'a str)` and `impl for<'a> Trait<'a>`.
@@ -411,6 +434,24 @@ mod test {
                 Box<dyn for<'a> Fn(&'a str) -> u32 + Send>
             )),
             "Box<dynfor<'a>Fn(&'astr)->u32+Send>"
+        );
+
+        // Elided lifetimes in a signature are higher-ranked, so they stay.
+        assert_eq!(
+            rewrite(syn::parse_quote!(fn(&str) -> &str)),
+            "fn(&str)->&str"
+        );
+        assert_eq!(rewrite(syn::parse_quote!(fn(&'_ str))), "fn(&'_str)");
+        assert_eq!(
+            rewrite(syn::parse_quote!(Box<dyn Fn(&str) -> u32>)),
+            "Box<dynFn(&str)->u32>"
+        );
+        // A named lifetime in a signature is still free.
+        assert_eq!(rewrite(syn::parse_quote!(fn(&'b str))), "fn(&'staticstr)");
+        // Outside any signature, an elided reference is rewritten as before.
+        assert_eq!(
+            rewrite(syn::parse_quote!((&str, fn(&str)))),
+            "(&'staticstr,fn(&str))"
         );
 
         // Only the bound lifetimes: a free one in the same type is rewritten.

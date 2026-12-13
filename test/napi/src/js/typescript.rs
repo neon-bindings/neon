@@ -677,3 +677,12 @@ fn ts_make_date_like() -> DateLike {
 fn ts_eval_export() -> f64 {
     7.0
 }
+
+// The same type as `ts_make_callback`'s, written with elided lifetimes: in an
+// `Fn(...)` signature they're higher-ranked, so this is
+// `dyn for<'a> Fn(&'a str)`, and must get the same brand.
+#[allow(clippy::type_complexity)]
+#[neon::export]
+fn ts_call_callback_elided(f: Arc<Box<dyn Fn(&str) -> u32 + Send + Sync>>, s: String) -> u32 {
+    f(&s)
+}
