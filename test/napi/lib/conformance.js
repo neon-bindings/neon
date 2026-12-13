@@ -17,10 +17,15 @@
 // How it works: each sample below is a JavaScript value with an equivalent
 // TypeScript expression. For every argument export and sample, the test calls
 // the export (does the runtime accept the value?) and asks TypeScript whether
-// the expression is assignable to the declared parameter type. For every
-// return export, it renders each returned value as a TypeScript expression and
-// asks whether it's assignable to the declared return type. All the
-// TypeScript questions go into one generated file, so `tsc` runs once.
+// the same call type-checks. For every return export, it renders each
+// returned value as a TypeScript expression and asks whether it's assignable
+// to the export's return type. An echo export (for a `Handle` or `Root`,
+// which can be returned as it came in) returns its argument, so it's checked
+// both ways: as an argument, and every sample it accepts against its return
+// type. All the TypeScript questions go into one file
+// that imports the generated declarations, as a consumer would, so `tsc` runs
+// once and the declarations are checked in context (a class that shadowed a
+// global type would show up here).
 //
 // Rows whose values can't be written as TypeScript expressions (boxed values,
 // class instances) aren't covered here; their nominal brands are tested in
@@ -33,6 +38,21 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const addon = require("..");
+
+// Every typed-array kind.
+const TYPED_ARRAYS = [
+  "Int8Array",
+  "Uint8Array",
+  "Uint8ClampedArray",
+  "Int16Array",
+  "Uint16Array",
+  "Int32Array",
+  "Uint32Array",
+  "Float32Array",
+  "Float64Array",
+  "BigInt64Array",
+  "BigUint64Array",
+];
 
 // [label, JavaScript value factory, TypeScript expression]
 const SAMPLES = [
@@ -53,9 +73,13 @@ const SAMPLES = [
   ["[]", () => [], "[]"],
   ["[1]", () => [1], "[1]"],
   ['[1, "s"]', () => [1, "s"], '[1, "s"]'],
-  ["Uint8Array", () => new Uint8Array(1), "new Uint8Array(1)"],
-  ["Float64Array", () => new Float64Array(1), "new Float64Array(1)"],
-  ["BigInt64Array", () => new BigInt64Array(1), "new BigInt64Array(1)"],
+  ['[1, "s", true]', () => [1, "s", true], '[1, "s", true]'],
+  // Every typed-array kind, so each typed-array row has a value it accepts.
+  ...TYPED_ARRAYS.map((kind) => [
+    kind,
+    () => new globalThis[kind](1),
+    `new ${kind}(1)`,
+  ]),
   ["Buffer", () => Buffer.from("x"), 'Buffer.from("x")'],
   [
     "DataView",
@@ -92,6 +116,13 @@ const JSON_STRINGIFY =
   "becomes its ISO string; a typed array, ArrayBuffer, Error, or Promise an " +
   "object; a function or symbol `undefined`).";
 
+// TypeScript has no integer or range types.
+const JSON_INTEGER =
+  "TypeScript has no integer or range types: serde_json rejects a JSON " +
+  "integer argument that's fractional, negative (for an unsigned type), out " +
+  "of the type's range, or NaN (which arrives as `null`), while it's " +
+  "declared `number`.";
+
 // JSON can't represent NaN (the non-finite floats decision).
 const JSON_NAN =
   "JSON can't represent NaN: serde_json writes it as `null`, so a JSON " +
@@ -99,29 +130,62 @@ const JSON_NAN =
   "both are declared `number`.";
 
 const EXCEPTIONS = [
-  ...["conformArgHandleObject", "conformArgRootObject"].map((name) => ({
+  ...["conformEchoHandleObject", "conformEchoRootObject"].map((name) => ({
     name,
     sample: "() => {}",
     reason: OBJECT_ADMITS_FUNCTIONS,
   })),
   ...[
-    ["conformArgJsonMap", "Uint8Array"],
-    ["conformArgJsonMap", "Float64Array"],
-    ["conformArgJsonMap", "DataView"],
-    ["conformArgJsonMap", "ArrayBuffer"],
-    ["conformArgJsonMap", "Error"],
-    ["conformArgJsonMap", "Promise"],
+    // A typed array (other than a BigInt one, which `JSON.stringify` rejects),
+    // DataView, ArrayBuffer, Error, or Promise becomes an object of numbers
+    // (or an empty one).
+    ...["conformArgJsonMap", "conformArgJsonBtreeMap"].flatMap((name) =>
+      [
+        ...TYPED_ARRAYS.filter((kind) => !kind.startsWith("Big")),
+        "DataView",
+        "ArrayBuffer",
+        "Error",
+        "Promise",
+      ].map((sample) => [name, sample])
+    ),
     ["conformArgJsonOptionF64", "() => {}"],
     ["conformArgJsonOptionF64", "symbol"],
-    ["conformArgJsonString", "Date"],
+    // A Date becomes its ISO string.
+    ...[
+      "conformArgJsonString",
+      "conformArgJsonBoxStr",
+      "conformArgJsonArcStr",
+    ].map((name) => [name, "Date"]),
     ["conformArgJsonUnit", "NaN"],
     ["conformArgJsonUnit", "undefined"],
     ["conformArgJsonUnit", "() => {}"],
     ["conformArgJsonUnit", "symbol"],
     ["conformArgJsonUnit", OMITTED],
   ].map(([name, sample]) => ({ name, sample, reason: JSON_STRINGIFY })),
-  { name: "conformArgJsonF64", sample: "NaN", reason: JSON_NAN },
-  { name: "conformRetJsonF64", sample: "null", reason: JSON_NAN },
+  ...[
+    ["conformArgJsonI8", ["1.5", "2 ** 32", "NaN"]],
+    ["conformArgJsonU8", ["1.5", "-1", "2 ** 32", "NaN"]],
+    ["conformArgJsonI32", ["1.5", "2 ** 32", "NaN"]],
+    ["conformArgJsonU32", ["1.5", "-1", "2 ** 32", "NaN"]],
+    ["conformArgJsonI64", ["1.5", "NaN"]],
+    ["conformArgJsonU64", ["1.5", "-1", "NaN"]],
+  ].flatMap(([name, samples]) =>
+    samples.map((sample) => ({ name, sample, reason: JSON_INTEGER }))
+  ),
+  // JSON floats, including through serde's transparent wrappers.
+  ...[
+    "conformArgJsonF64",
+    "conformArgJsonF32",
+    "conformArgJsonBox",
+    "conformArgJsonArc",
+    "conformArgJsonRc",
+    "conformArgJsonRefCell",
+  ].map((name) => ({ name, sample: "NaN", reason: JSON_NAN })),
+  ...["conformRetJsonF64", "conformRetJsonF32"].map((name) => ({
+    name,
+    sample: "null",
+    reason: JSON_NAN,
+  })),
 ];
 
 // The declared parameter or return type of each conformance export.
@@ -130,11 +194,14 @@ function declaredTypes(declarations) {
   const rets = new Map();
   for (const line of declarations.split("\n")) {
     let m = line.match(
-      /^export declare function (conformArg\w+)\(\w+(\??): (.*)\): boolean;$/
+      /^export declare function (conform(?:Arg|Echo)\w+)\(\w+(\??): (.*?)\): (.*);$/
     );
     if (m) {
-      const [, name, optional, type] = m;
+      const [, name, optional, type, ret] = m;
       args.set(name, { type, optional: optional === "?" });
+      if (name.startsWith("conformEcho")) {
+        rets.set(name, ret);
+      }
       continue;
     }
     m = line.match(
@@ -191,17 +258,22 @@ function toTs(v) {
   return null;
 }
 
-// Which of the given `[type, expression]` checks TypeScript accepts.
-function typecheck(checks) {
+// Which of the given TypeScript statements type-check, each against the
+// generated declarations, imported as `addon`.
+function typecheck(declarations, statements) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neon-conformance-"));
   try {
-    const lines = checks.map(
-      ([type, expr], i) => `const __check${i}: ${type} = ${expr};`
-    );
-    // One check per line, after a one-line header, so line `n + 2` is check `n`.
+    fs.writeFileSync(path.join(dir, "index.d.ts"), declarations);
+    // One statement per line, after a two-line header, so line `n + 3` is
+    // statement `n`.
     fs.writeFileSync(
       path.join(dir, "checks.ts"),
-      `/// <reference types="node" />\n${lines.join("\n")}\n`
+      [
+        '/// <reference types="node" />',
+        'import * as addon from "./index";',
+        ...statements,
+        "",
+      ].join("\n")
     );
     const typeRoots = path.dirname(
       path.dirname(require.resolve("@types/node/package.json"))
@@ -228,13 +300,17 @@ function typecheck(checks) {
       output = `${e.stdout}${e.stderr}`;
     }
     const failing = new Set();
-    for (const m of output.matchAll(/checks\.ts\((\d+),\d+\): error/g)) {
-      failing.add(Number(m[1]) - 2);
+    for (const line of output.split("\n")) {
+      if (line.trim() === "") continue;
+      const m = line.match(/(?:^|[\\/])checks\.ts\((\d+),\d+\): error/);
+      if (m && Number(m[1]) >= 3) {
+        failing.add(Number(m[1]) - 3);
+      } else if (!/^\s/.test(line)) {
+        // An error in the declarations themselves, or in the header.
+        throw new Error(`tsc failed unexpectedly:\n${output}`);
+      }
     }
-    if (failing.size === 0 && output.trim() !== "") {
-      throw new Error(`tsc failed unexpectedly:\n${output}`);
-    }
-    return checks.map((_, i) => !failing.has(i));
+    return statements.map((_, i) => !failing.has(i));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -251,54 +327,71 @@ function accepts(fn, args) {
 
 // Every difference between the declarations and the runtime.
 function differences() {
-  const { args, rets } = declaredTypes(addon[Symbol.for("neon:types")]);
-  assert.ok(args.size > 0 && rets.size > 0, "Expected conformance exports");
+  const declarations = addon[Symbol.for("neon:types")];
+  const { args, rets } = declaredTypes(declarations);
+
+  // Every conformance export must have been recognized, or its row would be
+  // silently skipped.
+  for (const name of Object.keys(addon)) {
+    if (/^conform(Arg|Echo)/.test(name)) {
+      assert.ok(args.has(name), `Unrecognized declaration for ${name}`);
+    } else if (/^conformRet/.test(name) && name !== "conformRetVariants") {
+      assert.ok(rets.has(name), `Unrecognized declaration for ${name}`);
+    }
+  }
 
   const cases = [];
-  const checks = [];
+  const statements = [];
 
   for (const [name, { type, optional }] of args) {
-    const declared = optional ? `${type} | undefined` : type;
-    for (const [label, value, expr] of SAMPLES) {
-      cases.push({
-        kind: "argument",
-        name,
-        type: declared,
-        sample: label,
-        runtime: accepts(addon[name], [value()]),
-      });
-      checks.push([declared, expr]);
+    const param = `x${optional ? "?" : ""}: ${type}`;
+    for (const [label, value, expr] of [...SAMPLES, [OMITTED, null, null]]) {
+      const runtime = accepts(addon[name], value ? [value()] : []);
+      cases.push({ kind: "argument", name, param, sample: label, runtime });
+      statements.push(`addon.${name}(${expr ?? ""});`);
+      // An echo export returns what it accepted (an omitted argument as
+      // `undefined`).
+      if (runtime && name.startsWith("conformEcho")) {
+        cases.push({
+          kind: "echo",
+          name,
+          type: rets.get(name),
+          sample: `returned ${label}`,
+        });
+        statements.push(
+          `const __echo${
+            statements.length
+          }: ReturnType<typeof addon.${name}> = ${expr ?? "undefined"};`
+        );
+      }
     }
-    cases.push({
-      kind: "argument",
-      name,
-      type,
-      sample: OMITTED,
-      runtime: accepts(addon[name], []),
-      // Not a TypeScript expression: decided by whether the parameter is optional.
-      typescript: optional,
-    });
+    // A row the runtime never accepts would pass with any declaration, even
+    // `never`.
+    assert.ok(
+      cases.some((c) => c.name === name && c.runtime),
+      `${name} accepts none of the samples; add one it accepts`
+    );
   }
 
   const variants = new Map(addon.conformRetVariants());
   for (const [name, type] of rets) {
+    if (name.startsWith("conformEcho")) continue;
     assert.ok(variants.has(name), `No variant count for ${name}`);
     for (let i = 0; i < variants.get(name); i++) {
       const value = addon[name](i);
       const expr = toTs(value);
       assert.ok(expr !== null, `Can't write ${name}(${i}) as TypeScript`);
       cases.push({ kind: "return", name, type, sample: expr });
-      checks.push([type, expr]);
+      statements.push(
+        `const __check${i}_${name}: ReturnType<typeof addon.${name}> = ${expr};`
+      );
     }
   }
 
-  const results = typecheck(checks);
-  let next = 0;
-  for (const c of cases) {
-    if (c.typescript === undefined) {
-      c.typescript = results[next++];
-    }
-  }
+  const results = typecheck(declarations, statements);
+  cases.forEach((c, i) => {
+    c.typescript = results[i];
+  });
 
   return cases.filter((c) =>
     c.kind === "argument" ? c.runtime !== c.typescript : !c.typescript
@@ -309,9 +402,12 @@ function describeCase(c) {
   if (c.kind === "return") {
     return `${c.name}: returned ${c.sample}, not assignable to ${c.type}`;
   }
+  if (c.kind === "echo") {
+    return `${c.name}: ${c.sample} as it came in, not assignable to ${c.type}`;
+  }
   return c.runtime
-    ? `${c.name}: runtime accepts ${c.sample}, but ${c.type} doesn't allow it`
-    : `${c.name}: ${c.type} allows ${c.sample}, but the runtime rejects it`;
+    ? `${c.name}(${c.param}): runtime accepts ${c.sample}, but TypeScript doesn't`
+    : `${c.name}(${c.param}): TypeScript allows ${c.sample}, but the runtime rejects it`;
 }
 
 describe("TypeScript conformance", function () {

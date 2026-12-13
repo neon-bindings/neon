@@ -18,12 +18,15 @@ must describe what happens at runtime. The precise rule is in
 
 `test/napi/lib/conformance.js` (fixtures in `test/napi/src/js/conformance.rs`)
 checks that rule for every TypeScript shape Neon owns: each bare conversion and
-each built-in JSON shape. For each conversion and each of about 27 sample
-values, it checks whether the runtime accepts the value and whether `tsc`
-allows it against the generated declaration. It also checks that every
-returned value is assignable to its declared type. It fails on any difference
-not listed in its `EXCEPTIONS` table, where each entry carries a documented
-reason.
+each built-in JSON shape. For each conversion and each of a few dozen sample
+values (including every typed-array kind), it checks whether the runtime
+accepts the value and whether `tsc` allows the call against the generated
+declarations, imported as a consumer would. It also checks that every returned
+value is assignable to its declared type, and, for a `Handle` or `Root` (an
+"echo" row, which returns its argument), that every value it accepts is. It
+requires each argument row to accept at least one sample. It fails on any
+difference not listed in its `EXCEPTIONS` table, where each entry carries a
+documented reason.
 
 ## When reviewing
 
