@@ -917,6 +917,16 @@ describe("TypeScript declaration generation", () => {
     );
     assert.strictEqual(addon.Date.name, "Date");
     assert.strictEqual(addon.tsDateMillis(new globalThis.Date(1000)), 1000);
+    assert.ok(
+      /^declare class __neon_class_ArrayBufferView \{/m.test(declarations) &&
+        declarations.includes(
+          "export { __neon_class_ArrayBufferView as ArrayBufferView };"
+        ) &&
+        declarations.includes(
+          "export declare function tsEchoBuffer(b: Buffer | ArrayBufferView): Buffer;"
+        ),
+      `Expected ArrayBufferView declared internally, got:\n${declarations}`
+    );
   });
 
   it("re-exports a function named eval", () => {
@@ -1126,7 +1136,7 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(
       tsc({
         "ok.ts": [
-          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides, tsDateMillis } from "./index";',
+          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides, tsDateMillis, tsEchoBuffer } from "./index";',
           "const p = createPointFromRust(1, 2);",
           "const n: number = p.x();",
           "const c: PublicName = new PublicName();",
@@ -1136,6 +1146,8 @@ describe("TypeScript declaration generation", () => {
           // The global `Date` still means the global, though the addon
           // exports a class named `Date`.
           "const ms: number = tsDateMillis(new Date());",
+          // Likewise the global `ArrayBufferView`.
+          "tsEchoBuffer(new Uint8Array(1));",
           "const o: ParamOverrides = new ParamOverrides();",
         ].join("\n"),
       }),

@@ -679,6 +679,18 @@ fn ts_make_date_like() -> DateLike {
     DateLike
 }
 
+// `ArrayBufferView` appears in buffer argument types, so a class with that
+// name must not shadow the global.
+#[derive(Clone)]
+pub struct ViewLike;
+
+#[neon::export(class, name = "ArrayBufferView")]
+impl ViewLike {
+    pub fn new() -> Self {
+        ViewLike
+    }
+}
+
 // Strict mode forbids `eval` and `arguments` as bindings, so a function
 // exported as `eval` is declared under an internal name and re-exported.
 #[neon::export(name = "eval")]

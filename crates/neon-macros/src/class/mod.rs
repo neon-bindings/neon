@@ -1757,6 +1757,7 @@ const TS_RESERVED_CLASS_NAMES: &[&str] = &[
     // Global types that Neon's declarations use.
     "Array",
     "ArrayBuffer",
+    "ArrayBufferView",
     "BigInt64Array",
     "BigUint64Array",
     "Buffer",
