@@ -990,6 +990,17 @@ describe("TypeScript declaration generation", () => {
         ),
       `Expected flattened task promises, got:\n${declarations}`
     );
+    // A class with a `then` method, declared or skipped, is a thenable, which
+    // its `then` decides the value of.
+    for (const name of ["tsVisibleThen", "tsSkippedThen"]) {
+      assert.ok(
+        declarations.includes(
+          `export declare function ${name}(): Promise<unknown>;`
+        ),
+        `Expected ${name}(): Promise<unknown>, got:\n${declarations}`
+      );
+      assert.strictEqual(await addon[name](), 42);
+    }
     // The value passed to `.then` is the inner promise's value, not a promise.
     assert.strictEqual(await addon.tsTaskPromise(Promise.resolve(42)), 42);
     const inner = await new Promise((resolve) =>

@@ -1721,6 +1721,18 @@ fn generate_ts_class_metadata(
     // declarations refer to it.
     let decl_name = ts_declaration_name(class_name);
 
+    // A `then` method makes instances thenables at runtime, whether or not the
+    // method is declared, so this looks at every method, `ts_skip`ped or not.
+    let thenable = methods.iter().zip(method_metas).any(|(f, meta)| {
+        let js_name = match &meta.name {
+            Some(name) => name.value(),
+            None => {
+                crate::name::to_camel_case(&syn::ext::IdentExt::unraw(&f.sig.ident).to_string())
+            }
+        };
+        js_name == "then"
+    });
+
     let class_meta_decl = if ts_skip_class_meta {
         quote::quote!()
     } else {
@@ -1734,6 +1746,7 @@ fn generate_ts_class_metadata(
                     export_name: #export_name_tokens,
                     constructor: #ctor_tokens,
                     private_constructor: #private_constructor,
+                    thenable: #thenable,
                     methods: &[#(#method_entries),*],
                     static_properties: &[#(#property_entries),*],
                 });

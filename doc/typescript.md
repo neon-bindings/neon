@@ -1055,13 +1055,15 @@ across Neon upgrades until the format is declared stable.
 
 Async exports (`#[neon::export(task)]`, `async fn`) render as `Promise<T>`; a unit
 return normalizes to `Promise<void>`. A promise resolved with a promise, or any
-thenable, adopts its eventual value, so when `T` mentions `Promise`, or a class
-with a `then` method, it renders as `Promise<Awaited<T>>`, TypeScript's own type for
-that (a returned `Root<JsPromise>` resolves to `unknown`, not to a promise). An
-opaque `object` (`Handle<JsObject>`, `Root<JsObject>`) could be any thenable, so
-`Promise<unknown>`. Other types keep their precision, although JavaScript lets any
-object be given a `then` property at runtime: that's the structural-typing
-limitation TypeScript accepts for its own `Promise.resolve`.
+thenable, adopts its eventual value, so when `T` mentions `Promise`, it renders as
+`Promise<Awaited<T>>`, TypeScript's own type for that (a returned `Root<JsPromise>`
+resolves to `unknown`, not to a promise). A class with a `then` method, declared or
+`ts_skip`ped, is a thenable too, but its declared parameters (`resolve: Function`)
+don't tell `Awaited` what it fulfills with, so an async result that may be an
+instance of one is `Promise<unknown>`. So is an opaque `object` (`Handle<JsObject>`,
+`Root<JsObject>`), which could be any thenable. Other types keep their precision,
+although JavaScript lets any object be given a `then` property at runtime: that's
+the structural-typing limitation TypeScript accepts for its own `Promise.resolve`.
 
 ## Follow-up work
 

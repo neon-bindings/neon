@@ -678,6 +678,51 @@ fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
 
+// Thenable classes: a promise resolved with an instance calls its `then`,
+// which fulfills with 42, whether or not `then` is declared.
+#[derive(Clone)]
+pub struct VisibleThen;
+
+#[neon::export(class)]
+impl VisibleThen {
+    pub fn then<'cx>(
+        &self,
+        cx: &mut neon::context::FunctionContext<'cx>,
+        resolve: Handle<'cx, JsFunction>,
+    ) -> neon::result::NeonResult<()> {
+        resolve.bind(cx).arg(42.0)?.exec()
+    }
+}
+
+#[derive(Clone)]
+pub struct SkippedThen;
+
+#[neon::export(class)]
+impl SkippedThen {
+    #[neon(ts_skip)]
+    pub fn then<'cx>(
+        &self,
+        cx: &mut neon::context::FunctionContext<'cx>,
+        resolve: Handle<'cx, JsFunction>,
+    ) -> neon::result::NeonResult<()> {
+        resolve.bind(cx).arg(42.0)?.exec()
+    }
+
+    pub fn read(&self) -> f64 {
+        1.0
+    }
+}
+
+#[neon::export(task)]
+fn ts_visible_then() -> VisibleThen {
+    VisibleThen
+}
+
+#[neon::export(task)]
+fn ts_skipped_then() -> SkippedThen {
+    SkippedThen
+}
+
 // The `undefined` here is the callback's return, not the parameter's, so the
 // parameter is required...
 #[neon::export]

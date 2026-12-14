@@ -202,6 +202,9 @@ pub struct ClassMeta {
     /// constructor is deliberately hidden (so TypeScript doesn't assume an
     /// implicit public `constructor()`).
     pub private_constructor: bool,
+    /// Whether instances have a `then` method in JavaScript (declared or
+    /// `ts_skip`ped), which makes them thenables that a promise adopts.
+    pub thenable: bool,
     /// Instance methods.
     pub methods: &'static [MethodMeta],
     /// Static readonly properties.
