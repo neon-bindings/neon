@@ -952,6 +952,16 @@ describe("TypeScript declaration generation", () => {
     assert.deepStrictEqual(addon.tsJsonDate({ iso: "x" }), { iso: "x" });
   });
 
+  it("peels a returned Result behind an alias, through the adapter", () => {
+    assert.ok(
+      declarations.includes(
+        "export declare function tsOutcome(): AdapterOnly;"
+      ) && /^export type AdapterOnly = \{ n: number, \};$/m.test(declarations),
+      `Expected tsOutcome(): AdapterOnly, got:\n${declarations}`
+    );
+    assert.deepStrictEqual(addon.tsOutcome(), { n: 1 });
+  });
+
   it("declares borrowed arguments of json methods as class instances", () => {
     for (const expected of [
       "  combine(other: Tally, extra: number[]): number;",

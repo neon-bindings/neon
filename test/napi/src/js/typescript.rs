@@ -677,6 +677,20 @@ fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
 
+// A type only ts-rs describes (no `TsJson` derive), returned through a
+// `Result` alias: the `Ok` type is still found through the adapter.
+#[derive(Serialize, ts_rs::TS)]
+pub struct AdapterOnly {
+    pub n: f64,
+}
+
+type Outcome<T> = Result<T, String>;
+
+#[neon::export(json)]
+fn ts_outcome() -> Outcome<AdapterOnly> {
+    Ok(AdapterOnly { n: 1.0 })
+}
+
 // A class that also has a JSON shape. In a `json` method, a reference
 // argument still borrows a class instance; only value arguments are JSON.
 #[derive(Clone, Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]

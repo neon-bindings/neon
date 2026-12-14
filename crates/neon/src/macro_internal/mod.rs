@@ -45,7 +45,32 @@ pub static TYPE_METADATA: [ExportMeta];
 pub use crate::typescript::{
     TsFromJs, TsFromJsFallback, TsFromJsProbe, TsIntoJs, TsIntoJsFallback, TsIntoJsProbe,
 };
-pub use neon_typescript::{TsJsonFallback, TsJsonProbe};
+pub use neon_typescript::{
+    IsResultFallback, IsResultProbe, TsJsonFallback, TsJsonOkProbe, TsJsonProbe,
+};
+
+/// Compile-time probe for whether `T` is Neon's [`Json`](crate::types::extract::Json)
+/// (rather than another type that happens to be named `Json`).
+#[doc(hidden)]
+pub struct IsJsonProbe<T: ?Sized>(pub PhantomData<T>);
+
+#[cfg(feature = "serde")]
+impl<T> IsJsonProbe<crate::types::extract::Json<T>> {
+    pub fn is_json(&self) -> bool {
+        true
+    }
+}
+
+#[doc(hidden)]
+pub trait IsJsonFallback {
+    fn is_json(&self) -> bool;
+}
+
+impl<T: ?Sized> IsJsonFallback for &IsJsonProbe<T> {
+    fn is_json(&self) -> bool {
+        false
+    }
+}
 
 // ——— TypeScript metadata ———
 //

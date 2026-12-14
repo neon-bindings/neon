@@ -127,6 +127,18 @@ impl<T: TS + 'static + ?Sized> TsJsonExt for neon_typescript::TsJsonProbe<T> {
     }
 }
 
+// The `Ok` type of a returned `Result` that Neon recognized by type rather than
+// by name (e.g. behind an alias).
+impl<T: TS + 'static, E> TsJsonExt for neon_typescript::TsJsonOkProbe<Result<T, E>> {
+    fn ts_json_of(&self) -> Cow<'static, str> {
+        ts_json::<T>()
+    }
+
+    fn ts_json_collect_of(&self, decls: &mut BTreeMap<String, String>) {
+        ts_json_collect::<T>(decls)
+    }
+}
+
 /// The TypeScript type expression for `T` (e.g. `SearchResult`, `Array<string>`).
 pub fn ts_json<T: TS + 'static + ?Sized>() -> Cow<'static, str> {
     Cow::Owned(<T as TS>::name(&cfg()))

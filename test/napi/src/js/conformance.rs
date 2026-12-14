@@ -58,11 +58,11 @@ macro_rules! conform_echo {
     )*};
 }
 
-/// `conform_ret! { name: Type = [value, ...], ...; handle rows; root rows }`:
+/// `conform_ret! { name: Type = [value, ...], ...; handle rows; root rows; json rows }`:
 /// an export returning the `i`th value, plus `conform_ret_variants()`, listing
 /// each export's number of values (so the test calls every one). Handle rows
 /// return `Handle<Type>` and root rows `Root<Type>`, from closures taking a
-/// context.
+/// context. JSON rows are `#[neon::export(json)]` functions.
 macro_rules! conform_ret {
     (
         $($name:ident: $ty:ty = [$($value:expr),+ $(,)?]),* $(,)?
@@ -70,6 +70,8 @@ macro_rules! conform_ret {
         $($cx_name:ident: $cx_ty:ty = [$($cx_value:expr),+ $(,)?]),* $(,)?
         ;
         $($root_name:ident: $root_ty:ty = [$($root_value:expr),+ $(,)?]),* $(,)?
+        ;
+        $($json_name:ident: $json_ty:ty = [$($json_value:expr),+ $(,)?]),* $(,)?
     ) => {
         $(
             #[neon::export]
@@ -98,6 +100,15 @@ macro_rules! conform_ret {
             }
         )*
 
+        // Rows from `json` exports, whose return is serialized as JSON.
+        $(
+            #[neon::export(json)]
+            fn $json_name(i: u32) -> $json_ty {
+                let values: &[fn() -> $json_ty] = &[$(|| $json_value),+];
+                (values[i as usize])()
+            }
+        )*
+
         #[neon::export]
         fn conform_ret_variants() -> Json<Vec<(String, usize)>> {
             Json(vec![
@@ -112,6 +123,10 @@ macro_rules! conform_ret {
                 $((
                     neon_name(stringify!($root_name)),
                     [$(stringify!($root_value)),+].len(),
+                ),)*
+                $((
+                    neon_name(stringify!($json_name)),
+                    [$(stringify!($json_value)),+].len(),
                 ),)*
             ])
         }
@@ -379,4 +394,22 @@ conform_ret! {
     conform_ret_root_uint8_array: JsTypedArray<u8> = [|cx| {
         Ok(JsTypedArray::<u8>::from_slice(cx, &[1])?.root(cx))
     }],
+    ;
+    // A returned `Result` is peeled by type, behind an alias too.
+    conform_ret_json_export_result: Result<f64, String> = [Ok(1.5)],
+    conform_ret_json_export_result_alias: ApiResult<f64> = [Ok(1.5)],
+    conform_ret_json_export_vec: Vec<f64> = [vec![1.5]],
+}
+
+/// A `Result` alias whose name doesn't say `Result`.
+type ApiResult<T> = Result<T, String>;
+
+// A type named `Json` that isn't Neon's: not a JSON conversion.
+mod shadowed_json {
+    type Json<T> = Vec<T>;
+
+    #[neon::export]
+    fn conform_echo_shadowed_json(x: Json<f64>) -> Json<f64> {
+        x
+    }
 }

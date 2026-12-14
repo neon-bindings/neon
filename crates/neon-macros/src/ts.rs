@@ -71,23 +71,47 @@ fn describe(ty: &syn::Type, json: bool, position: Position, peel: bool) -> TsTok
     let ty = substitute_lifetimes_with_static(ty);
 
     // A returned `Result` is control flow, not data: the `Err` is thrown, so
-    // only the `Ok` type is observable. Peel it here (rather than leaving it to
-    // a trait impl) so the payload stays visible to the JSON adapter lookup.
-    let ty = if peel {
-        peel_result(&ty).unwrap_or(ty)
-    } else {
-        ty
-    };
+    // only the `Ok` type is observable. The runtime recognizes a `Result` by
+    // type; the macro can only see the spelling, so a name that looks like a
+    // `Result` is peeled (keeping the payload visible to the JSON adapter
+    // lookup), confirmed by a type probe, and a JSON return that doesn't look
+    // like one is still checked, in case it's an alias.
+    if peel {
+        if let Some(ok) = peel_result(&ty) {
+            return choose(
+                is_result(&ty),
+                describe_unpeeled(&ok, json, position),
+                describe_unpeeled(&ty, json, position),
+            );
+        }
+        if json {
+            return choose(
+                is_result(&ty),
+                json_ok_probe(&ty),
+                json_payload(&ty, position),
+            );
+        }
+    }
 
+    describe_unpeeled(&ty, json, position)
+}
+
+/// Tokens describing `ty` once any returned `Result` has been peeled.
+fn describe_unpeeled(ty: &syn::Type, json: bool, position: Position) -> TsTokens {
     if json {
-        return json_payload(&ty, position);
+        return json_payload(ty, position);
     }
 
     // Look through a top-level `Json<T>` so an adapter's `TsJsonExt` (which only
     // works at a concrete call site with the user's import in scope) can
-    // describe a foreign payload.
-    if let Some(payload) = outer_json(&ty) {
-        return json_payload(&payload, position);
+    // describe a foreign payload. A type probe confirms it's Neon's `Json`, not
+    // another type with that name.
+    if let Some(payload) = outer_json(ty) {
+        return choose(
+            is_json(ty),
+            json_payload(&payload, position),
+            bare(ty, position),
+        );
     }
 
     // Likewise for `Option<Json<T>>`, the usual way to write an optional JSON
@@ -96,20 +120,62 @@ fn describe(ty: &syn::Type, json: bool, position: Position, peel: bool) -> TsTok
     // only a generator impl (e.g. `ts_rs::TS`) would be `unknown`. The shape is
     // the same as those impls produce: the bare `Option` around the payload's
     // JSON type.
-    if let Some(payload) = first_type_arg(&ty, &["Option"]).and_then(|inner| outer_json(&inner)) {
-        let suffix = match position {
-            Position::Param => " | null | undefined",
-            Position::Return => " | undefined",
-        };
-        return optional(json_probe(&payload), suffix);
+    if let Some(inner) = first_type_arg(ty, &["Option"]) {
+        if let Some(payload) = outer_json(&inner) {
+            let suffix = match position {
+                Position::Param => " | null | undefined",
+                Position::Return => " | undefined",
+            };
+            return choose(
+                is_json(&inner),
+                optional(json_probe(&payload), suffix),
+                bare(ty, position),
+            );
+        }
     }
 
+    bare(ty, position)
+}
+
+/// Tokens describing a bare (non-JSON) conversion of `ty`.
+fn bare(ty: &syn::Type, position: Position) -> TsTokens {
     match position {
         // Reference arguments (`&Class`, `&RefCell<T>`) are extracted from the
         // referent's JS value, so describe the referent.
-        Position::Param => from_js_probe(&peel_reference(&ty)),
-        Position::Return => into_js_probe(&ty),
+        Position::Param => from_js_probe(&peel_reference(ty)),
+        Position::Return => into_js_probe(ty),
     }
+}
+
+/// `then` if `condition` (an expression) is true when the metadata is read,
+/// otherwise `otherwise`. Both are compiled, so each must be valid for the
+/// type in question whichever way the condition turns out.
+fn choose(condition: TokenStream, then: TsTokens, otherwise: TsTokens) -> TsTokens {
+    let ((then_type, then_collect), (else_type, else_collect)) = (then, otherwise);
+    (
+        quote::quote!(|| if #condition { (#then_type)() } else { (#else_type)() }),
+        quote::quote!(|decls| if #condition {
+            (#then_collect)(decls)
+        } else {
+            (#else_collect)(decls)
+        }),
+    )
+}
+
+/// An expression that's true if `ty` is a `Result`.
+fn is_result(ty: &syn::Type) -> TokenStream {
+    quote::quote!({
+        use neon::macro_internal::IsResultFallback as _;
+        (&neon::macro_internal::IsResultProbe::<#ty>(std::marker::PhantomData)).is_result()
+    })
+}
+
+/// An expression that's true if `ty` is Neon's `Json`.
+fn is_json(ty: &syn::Type) -> TokenStream {
+    quote::quote!({
+        use neon::macro_internal::IsJsonFallback as _;
+        (&neon::macro_internal::IsJsonProbe::<#ty>(std::marker::PhantomData)).is_json()
+    })
 }
 
 /// Tokens describing an exported `const` or `static` of type `ty`.
@@ -159,6 +225,23 @@ fn json_probe(ty: &syn::Type) -> TsTokens {
         quote::quote!(|decls| {
             use neon::macro_internal::TsJsonFallback as _;
             let __probe = neon::macro_internal::TsJsonProbe::<#ty>(std::marker::PhantomData);
+            (&__probe).ts_json_collect_of(decls)
+        }),
+    )
+}
+
+/// The JSON probe for the `Ok` type of a `Result` `ty` (`TsJson`, then an
+/// adapter's `TsJsonExt`, then `unknown`).
+fn json_ok_probe(ty: &syn::Type) -> TsTokens {
+    (
+        quote::quote!(|| {
+            use neon::macro_internal::TsJsonFallback as _;
+            let __probe = neon::macro_internal::TsJsonOkProbe::<#ty>(std::marker::PhantomData);
+            (&__probe).ts_json_of()
+        }),
+        quote::quote!(|decls| {
+            use neon::macro_internal::TsJsonFallback as _;
+            let __probe = neon::macro_internal::TsJsonOkProbe::<#ty>(std::marker::PhantomData);
             (&__probe).ts_json_collect_of(decls)
         }),
     )

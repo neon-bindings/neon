@@ -163,6 +163,57 @@ impl<T: ?Sized> TsJsonFallback for &TsJsonProbe<T> {
     fn ts_json_collect_of(&self, _: &mut BTreeMap<String, String>) {}
 }
 
+// ——— Result probes ———
+//
+// A `Result` returned from an export is control flow: the `Err` is thrown and
+// only the `Ok` value reaches JavaScript. The runtime recognizes it by type, so
+// a `Result` behind an alias (`type ApiResult<T> = Result<T, String>`) is
+// peeled too. The macros can only see the spelling, so they ask these probes.
+
+/// Compile-time probe for whether `T` is a `Result`.
+pub struct IsResultProbe<T: ?Sized>(pub PhantomData<T>);
+
+impl<T, E> IsResultProbe<Result<T, E>> {
+    pub fn is_result(&self) -> bool {
+        true
+    }
+}
+
+/// Fallback for [`IsResultProbe`]: anything else isn't a `Result`.
+pub trait IsResultFallback {
+    fn is_result(&self) -> bool;
+}
+
+impl<T: ?Sized> IsResultFallback for &IsResultProbe<T> {
+    fn is_result(&self) -> bool {
+        false
+    }
+}
+
+/// The JSON type of a `Result`'s `Ok` type: the same three rungs as
+/// [`TsJsonProbe`] (`TsJson`, then an adapter, then `unknown`), applied to `T`
+/// in `Result<T, E>`. Used for a returned `Result` the macros can't peel by
+/// name; for anything other than a `Result`, it's `unknown`.
+pub struct TsJsonOkProbe<R: ?Sized>(pub PhantomData<R>);
+
+impl<T: TsJson, E> TsJsonOkProbe<Result<T, E>> {
+    pub fn ts_json_of(&self) -> Cow<'static, str> {
+        T::ts_json()
+    }
+
+    pub fn ts_json_collect_of(&self, decls: &mut BTreeMap<String, String>) {
+        T::ts_json_collect(decls);
+    }
+}
+
+impl<R: ?Sized> TsJsonFallback for &TsJsonOkProbe<R> {
+    fn ts_json_of(&self) -> Cow<'static, str> {
+        "unknown".into()
+    }
+
+    fn ts_json_collect_of(&self, _: &mut BTreeMap<String, String>) {}
+}
+
 // ——— Primitive impls ———
 
 macro_rules! ts_primitive {
