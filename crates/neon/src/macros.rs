@@ -1071,4 +1071,10 @@ pub use neon_macros::main;
 ///     me
 /// }
 /// ```
+///
+/// JavaScript passes a primitive receiver to a native function boxed
+/// (`f.call(1)` passes a `Number` object), and `null` or `undefined` as the
+/// global object. A receiver that doesn't convert as it is, but is a boxed
+/// number, string, boolean, or bigint, is converted from its primitive, so
+/// `this: f64` accepts `f.call(1)`.
 pub use neon_macros::export;

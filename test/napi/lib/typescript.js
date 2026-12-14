@@ -980,6 +980,37 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(addon.tsAlwaysUndefined(), undefined);
   });
 
+  it("declares receivers as what the callee receives", () => {
+    for (const expected of [
+      "export declare function tsReceiverNumber(this: number): number;",
+      "export declare function tsReceiverString(this: string): string;",
+      "export declare function tsReceiverBoolean(this: boolean): boolean;",
+      // A nullish receiver arrives as the global object, so it's never one.
+      "export declare function tsReceiverOptional(this: number): number;",
+      "export declare function tsReceiverObject(this: object): object;",
+    ]) {
+      assert.ok(
+        declarations.includes(expected),
+        `Expected ${expected}, got:\n${declarations}`
+      );
+    }
+    // A primitive receiver arrives boxed, and is unboxed for a primitive type.
+    assert.strictEqual(addon.tsReceiverNumber.call(1), 1);
+    assert.strictEqual(addon.tsReceiverString.call("abc"), "abc");
+    assert.strictEqual(addon.tsReceiverBoolean.call(false), false);
+    assert.strictEqual(addon.tsReceiverOptional.call(2), 2);
+    // A wrapper object can't be told apart from a boxed primitive.
+    assert.strictEqual(addon.tsReceiverNumber.call(new Number(3)), 3);
+    // Anything else still doesn't convert.
+    assert.throws(() => addon.tsReceiverNumber.call({}), TypeError);
+    assert.throws(() => addon.tsReceiverNumber.call("1"), TypeError);
+    assert.throws(() => addon.tsReceiverOptional.call(undefined), TypeError);
+    // An object receiver gets the boxed object, as before.
+    const boxed = addon.tsReceiverObject.call(1);
+    assert.ok(boxed instanceof Number);
+    assert.strictEqual(boxed.valueOf(), 1);
+  });
+
   it("declares an async result as the value its promise adopts", async () => {
     assert.ok(
       declarations.includes(

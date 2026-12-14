@@ -882,7 +882,10 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                 // Build function signature. A function that extracts a
                 // receiver declares it as TypeScript's `this` parameter, so
                 // calling it without one (`addon.f()`) doesn't type-check.
-                let this = func.this.as_ref().map(|this| (this.ts_type)());
+                let this = func
+                    .this
+                    .as_ref()
+                    .map(|this| receiver_type(&(this.ts_type)()));
                 let params = render_params(this.as_deref(), func.params);
 
                 // (A unit return is already `void`, so an async one is
@@ -1428,6 +1431,22 @@ fn promise_of(ret: &str, thenable_classes: &[&str]) -> String {
         format!("globalThis.Promise<globalThis.Awaited<{ret}>>")
     } else {
         format!("globalThis.Promise<{ret}>")
+    }
+}
+
+/// The declared type of a receiver `ty`, without `null` and `undefined`: a
+/// native function gets its receiver as a sloppy-mode function does, so a
+/// nullish receiver arrives as the global object, and never matches them.
+/// (Nothing left means no receiver can match: `never`.)
+fn receiver_type(ty: &str) -> String {
+    let members: Vec<&str> = union_members(ty)
+        .into_iter()
+        .filter(|m| *m != "null" && *m != "undefined")
+        .collect();
+    if members.is_empty() {
+        "never".to_string()
+    } else {
+        members.join(" | ")
     }
 }
 
@@ -2024,6 +2043,19 @@ mod tests {
         assert_eq!(
             promise_of("LazyBox", &["Lazy"]),
             "globalThis.Promise<LazyBox>"
+        );
+    }
+
+    #[test]
+    fn receivers_are_never_nullish() {
+        assert_eq!(receiver_type("number | null | undefined"), "number");
+        assert_eq!(receiver_type("unknown | undefined"), "unknown");
+        assert_eq!(receiver_type("BoxedString"), "BoxedString");
+        assert_eq!(receiver_type("undefined"), "never");
+        // Only top-level members.
+        assert_eq!(
+            receiver_type("() => number | undefined"),
+            "() => number | undefined"
         );
     }
 

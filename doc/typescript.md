@@ -579,14 +579,15 @@ export declare class Point {
     private readonly [__neon_tag]: unknown;
     constructor(x: number, y: number);
     static readonly maxCoordinate: number;
-    distance(other: Point): number;
-    translate(dx: number, dy: number): void;
-    heavyComputation(): Promise<number>;
+    distance(this: Point, other: Point): number;
+    translate(this: Point, dx: number, dy: number): void;
+    heavyComputation(this: Point): Promise<number>;
 }
 ```
 
 Notable rules: `#[neon(context)]` / `#[neon(this)]` parameters are internal plumbing
-and hidden; the receiver (`&self` / `&mut self` / `self`) is invisible in TS; `async
+and hidden; the receiver (`&self` / `&mut self` / `self`) is declared as TypeScript's
+non-positional `this` parameter (see [Receivers](#generation-and-output)); `async
 fn` and `#[neon(task)]` methods return `Promise<T>`; a fallible constructor
 (`Result<Self, E>`) drops the error (it becomes a throw); reference parameters
 (`&OtherClass`) are typed as the class; const properties become `static readonly`.
@@ -733,6 +734,16 @@ TypeScript libraries don't usually declare one: a detached JavaScript method fai
 only if it uses `this`, but a Neon method always does. The receiver is the class
 itself, not TypeScript's polymorphic `this`, since the runtime requires an instance
 of the Neon class. Constructors and static properties have no receiver.
+
+A native function gets its receiver the way a sloppy-mode JavaScript function does,
+however it's called: a primitive receiver arrives boxed (`f.call(1)` passes a
+`Number` object), and `null` or `undefined` arrives as the global object. So a
+receiver that doesn't convert as it is, but is a boxed number, string, boolean, or
+bigint, is converted from its primitive: `this: f64` accepts `f.call(1)` (and,
+indistinguishably, `f.call(new Number(1))`), while `this: Handle<JsObject>` still
+gets the `Number` object. A receiver's declared type has no `null` or `undefined`
+member, even for `this: Option<T>`, since the function can't receive either; a
+receiver of `Option<T>` is declared `T`.
 
 **Optional arguments.** A trailing parameter whose type has an `undefined` member is
 declared optional, with `undefined` dropped from the union: a bare `Option<T>`

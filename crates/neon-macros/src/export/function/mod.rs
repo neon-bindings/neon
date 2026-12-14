@@ -26,7 +26,7 @@ pub(super) fn export(meta: meta::Meta, input: syn::ItemFn) -> proc_macro::TokenS
     let this_extract = has_this.then(|| {
         quote::quote!(
             let this = cx.this()?;
-            let this = neon::types::extract::TryFromJs::from_js(&mut cx, this)?;
+            let this = neon::macro_internal::receiver_from_js(&mut cx, this)?;
         )
     });
 

@@ -678,6 +678,33 @@ fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
 
+// Receivers. A primitive receiver arrives boxed, and is unboxed when the
+// boxed object doesn't convert; a nullish one arrives as the global object.
+#[neon::export]
+fn ts_receiver_number(this: f64) -> f64 {
+    this
+}
+
+#[neon::export]
+fn ts_receiver_string(this: String) -> String {
+    this
+}
+
+#[neon::export]
+fn ts_receiver_boolean(this: bool) -> bool {
+    this
+}
+
+#[neon::export]
+fn ts_receiver_optional(this: Option<f64>) -> f64 {
+    this.unwrap_or(-1.0)
+}
+
+#[neon::export]
+fn ts_receiver_object(this: Handle<neon::types::JsObject>) -> Handle<neon::types::JsObject> {
+    this
+}
+
 // Thenable classes: a promise resolved with an instance calls its `then`,
 // which fulfills with 42, whether or not `then` is declared.
 #[derive(Clone)]
