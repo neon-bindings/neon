@@ -118,10 +118,10 @@ unsafe fn check_call_status<'a, C: Context<'a>>(
     status: Result<(), sys::Status>,
 ) -> NeonResult<()> {
     match status {
-        Err(sys::Status::InvalidArg) if !sys::tag::is_function(cx.env().to_raw(), callee) => {
+        Err(sys::Status::INVALID_ARG) if !sys::tag::is_function(cx.env().to_raw(), callee) => {
             return cx.throw_error("not a function");
         }
-        Err(sys::Status::PendingException) => {
+        Err(sys::Status::PENDING_EXCEPTION) => {
             return Err(Throw::new());
         }
         status => status.unwrap(),

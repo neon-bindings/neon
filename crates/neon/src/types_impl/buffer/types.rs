@@ -875,7 +875,7 @@ impl_typed_array!(Int8Array, i8, TypedArrayType::I8, I8, JsInt8Array, 2);
 impl_typed_array!(
     Uint8Array,
     u8,
-    TypedArrayType::U8 | TypedArrayType::U8Clamped,
+    TypedArrayType::U8 | TypedArrayType::U8_CLAMPED,
     U8,
     JsUint8Array,
     2,

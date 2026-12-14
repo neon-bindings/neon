@@ -5,36 +5,36 @@ use super::{
 
 /// Return true if an `napi_value` `val` has the expected value type.
 unsafe fn is_type(env: Env, val: Local, expect: napi::ValueType) -> bool {
-    let mut actual = napi::ValueType::Undefined;
+    let mut actual = napi::ValueType::UNDEFINED;
     napi::typeof_value(env, val, &mut actual as *mut _).unwrap();
     actual == expect
 }
 
 pub unsafe fn is_undefined(env: Env, val: Local) -> bool {
-    is_type(env, val, napi::ValueType::Undefined)
+    is_type(env, val, napi::ValueType::UNDEFINED)
 }
 
 pub unsafe fn is_null(env: Env, val: Local) -> bool {
-    is_type(env, val, napi::ValueType::Null)
+    is_type(env, val, napi::ValueType::NULL)
 }
 
 /// Is `val` a JavaScript number?
 pub unsafe fn is_number(env: Env, val: Local) -> bool {
-    is_type(env, val, napi::ValueType::Number)
+    is_type(env, val, napi::ValueType::NUMBER)
 }
 
 /// Is `val` a JavaScript boolean?
 pub unsafe fn is_boolean(env: Env, val: Local) -> bool {
-    is_type(env, val, napi::ValueType::Boolean)
+    is_type(env, val, napi::ValueType::BOOLEAN)
 }
 
 /// Is `val` a JavaScript string?
 pub unsafe fn is_string(env: Env, val: Local) -> bool {
-    is_type(env, val, napi::ValueType::String)
+    is_type(env, val, napi::ValueType::STRING)
 }
 
 pub unsafe fn is_object(env: Env, val: Local) -> bool {
-    is_type(env, val, napi::ValueType::Object)
+    is_type(env, val, napi::ValueType::OBJECT)
 }
 
 pub unsafe fn is_array(env: Env, val: Local) -> bool {
@@ -44,7 +44,7 @@ pub unsafe fn is_array(env: Env, val: Local) -> bool {
 }
 
 pub unsafe fn is_function(env: Env, val: Local) -> bool {
-    is_type(env, val, napi::ValueType::Function)
+    is_type(env, val, napi::ValueType::FUNCTION)
 }
 
 pub unsafe fn is_error(env: Env, val: Local) -> bool {
@@ -106,5 +106,5 @@ pub unsafe fn check_object_type_tag(env: Env, object: Local, tag: &super::TypeTa
 
 #[cfg(feature = "napi-6")]
 pub unsafe fn is_bigint(env: Env, val: Local) -> bool {
-    is_type(env, val, napi::ValueType::BigInt)
+    is_type(env, val, napi::ValueType::BIGINT)
 }

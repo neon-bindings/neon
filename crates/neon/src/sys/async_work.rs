@@ -171,9 +171,9 @@ unsafe extern "C" fn call_complete<I, O, D>(env: Env, status: napi::Status, data
         };
 
         match status {
-            napi::Status::Ok => complete(env, output, data.take()),
-            napi::Status::Cancelled => {}
-            _ => assert_eq!(status, napi::Status::Ok),
+            napi::Status::OK => complete(env, output, data.take()),
+            napi::Status::CANCELLED => {}
+            _ => assert_eq!(status, napi::Status::OK),
         }
 
         ptr::null_mut()

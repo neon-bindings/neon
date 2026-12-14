@@ -150,13 +150,13 @@ where
             ptr::null_mut(),
             ptr::null_mut(),
         ) {
-            Err(sys::Status::InvalidArg) => {
+            Err(sys::Status::INVALID_ARG) => {
                 // Wrap failed, we can safely free the value
                 let _ = Box::from_raw(v);
 
                 return Ok(Err(WrapError::already_wrapped()));
             }
-            Err(sys::Status::PendingException) => {
+            Err(sys::Status::PENDING_EXCEPTION) => {
                 // Wrap failed, we can safely free the value
                 let _ = Box::from_raw(v);
 
@@ -169,7 +169,7 @@ where
 
         #[cfg(feature = "napi-8")]
         match sys::type_tag_object(env, o, &*crate::MODULE_TAG) {
-            Err(sys::Status::InvalidArg) => {
+            Err(sys::Status::INVALID_ARG) => {
                 sys::remove_wrap(env, o, ptr::null_mut()).unwrap();
 
                 // Unwrap succeeded, we can safely free the value
@@ -199,8 +199,8 @@ where
         let mut is_tagged = false;
 
         match sys::check_object_type_tag(env, o, &*crate::MODULE_TAG, &mut is_tagged) {
-            Err(sys::Status::PendingException) => return Err(Throw::new()),
-            Err(sys::Status::ObjectExpected) => return Ok(Err(WrapError::object_expected())),
+            Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
+            Err(sys::Status::OBJECT_EXPECTED) => return Ok(Err(WrapError::object_expected())),
             res => res.unwrap(),
         }
 
@@ -215,8 +215,8 @@ where
         let mut data = MaybeUninit::<*mut BoxAny>::uninit();
 
         match sys::unwrap(env, o, data.as_mut_ptr().cast()) {
-            Err(sys::Status::PendingException) => return Err(Throw::new()),
-            Err(sys::Status::ObjectExpected) => return Ok(Err(WrapError::object_expected())),
+            Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
+            Err(sys::Status::OBJECT_EXPECTED) => return Ok(Err(WrapError::object_expected())),
             res => res.unwrap(),
         }
 

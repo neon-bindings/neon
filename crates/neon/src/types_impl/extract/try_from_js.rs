@@ -81,8 +81,8 @@ impl<'cx> TryFromJs<'cx> for f64 {
 
         unsafe {
             match sys::get_value_double(cx.env().to_raw(), v.to_local(), &mut n) {
-                Err(sys::Status::NumberExpected) => return Ok(Err(TypeExpected::new())),
-                Err(sys::Status::PendingException) => return Err(Throw::new()),
+                Err(sys::Status::NUMBER_EXPECTED) => return Ok(Err(TypeExpected::new())),
+                Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
                 status => status.unwrap(),
             };
         }
@@ -102,8 +102,8 @@ impl<'cx> TryFromJs<'cx> for u32 {
 
         unsafe {
             match sys::get_value_uint32(cx.env().to_raw(), v.to_local(), &mut n) {
-                Err(sys::Status::NumberExpected) => return Ok(Err(TypeExpected::new())),
-                Err(sys::Status::PendingException) => return Err(Throw::new()),
+                Err(sys::Status::NUMBER_EXPECTED) => return Ok(Err(TypeExpected::new())),
+                Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
                 status => status.unwrap(),
             };
         }
@@ -123,8 +123,8 @@ impl<'cx> TryFromJs<'cx> for i32 {
 
         unsafe {
             match sys::get_value_int32(cx.env().to_raw(), v.to_local(), &mut n) {
-                Err(sys::Status::NumberExpected) => return Ok(Err(TypeExpected::new())),
-                Err(sys::Status::PendingException) => return Err(Throw::new()),
+                Err(sys::Status::NUMBER_EXPECTED) => return Ok(Err(TypeExpected::new())),
+                Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
                 status => status.unwrap(),
             };
         }
@@ -144,8 +144,8 @@ impl<'cx> TryFromJs<'cx> for bool {
 
         unsafe {
             match sys::get_value_bool(cx.env().to_raw(), v.to_local(), &mut b) {
-                Err(sys::Status::BooleanExpected) => return Ok(Err(TypeExpected::new())),
-                Err(sys::Status::PendingException) => return Err(Throw::new()),
+                Err(sys::Status::BOOLEAN_EXPECTED) => return Ok(Err(TypeExpected::new())),
+                Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
                 status => status.unwrap(),
             };
         }
@@ -167,8 +167,8 @@ impl<'cx> TryFromJs<'cx> for String {
 
         unsafe {
             match sys::get_value_string_utf8(env, v, ptr::null_mut(), 0, &mut len) {
-                Err(sys::Status::StringExpected) => return Ok(Err(TypeExpected::new())),
-                Err(sys::Status::PendingException) => return Err(Throw::new()),
+                Err(sys::Status::STRING_EXPECTED) => return Ok(Err(TypeExpected::new())),
+                Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
                 status => status.unwrap(),
             };
         }
@@ -210,8 +210,8 @@ impl<'cx> TryFromJs<'cx> for Date {
 
         unsafe {
             match sys::get_date_value(cx.env().to_raw(), v.to_local(), &mut d) {
-                Err(sys::Status::DateExpected) => return Ok(Err(TypeExpected::new())),
-                Err(sys::Status::PendingException) => return Err(Throw::new()),
+                Err(sys::Status::DATE_EXPECTED) => return Ok(Err(TypeExpected::new())),
+                Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
                 status => status.unwrap(),
             };
         }
@@ -245,17 +245,17 @@ fn is_null_or_undefined<V>(cx: &mut Cx, v: Handle<V>) -> NeonResult<bool>
 where
     V: Value,
 {
-    let mut ty = sys::ValueType::Object;
+    let mut ty = sys::ValueType::OBJECT;
 
     unsafe {
         match sys::typeof_value(cx.env().to_raw(), v.to_local(), &mut ty) {
-            Err(sys::Status::PendingException) => return Err(Throw::new()),
+            Err(sys::Status::PENDING_EXCEPTION) => return Err(Throw::new()),
             status => status.unwrap(),
         };
     }
 
     Ok(matches!(
         ty,
-        sys::ValueType::Undefined | sys::ValueType::Null,
+        sys::ValueType::UNDEFINED | sys::ValueType::NULL,
     ))
 }

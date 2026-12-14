@@ -102,7 +102,7 @@ impl<T: Send + 'static> ThreadsafeFunction<T> {
 
         let status = {
             if *is_finalized {
-                Err(napi::Status::Closing)
+                Err(napi::Status::CLOSING)
             } else {
                 unsafe {
                     napi::call_threadsafe_function(self.tsfn.0, callback as *mut _, is_blocking)
@@ -114,7 +114,7 @@ impl<T: Send + 'static> ThreadsafeFunction<T> {
             Ok(()) => Ok(()),
             Err(status) => {
                 // Prevent further calls to `call_threadsafe_function`
-                if status == napi::Status::Closing {
+                if status == napi::Status::CLOSING {
                     *is_finalized = true;
                 }
 
