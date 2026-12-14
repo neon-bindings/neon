@@ -293,7 +293,7 @@ conversion:
 | `Result<T, E>` | — | `T` (the `Err` is thrown) |
 | `Either<L, R>` | `L \| R` | `L \| R` |
 | `Vec<T>` (`[T; N]`, `&[T]` for returns), `T: Binary` | the typed array (`Float64Array`, `BigInt64Array`, …; `u8` is `Uint8Array \| Uint8ClampedArray`) | the typed array (`Uint8Array` for `u8`) |
-| `Array<T>` | `Item[]` (a native JS array) | same |
+| `Array<T>` | `readonly Item[]` (a native JS array, which the extractor copies without mutating) | `Item[]` (a new array) |
 | `ArrayBuffer<B>`, typed-array wrappers | `ArrayBuffer`, `Int8Array`, … (`Uint8Array<T>` is `Uint8Array \| Uint8ClampedArray`) | `ArrayBuffer`, `Int8Array`, `Uint8Array`, … |
 | `Buffer<B>` | `ArrayBufferView` | `Buffer` |
 | `Handle<JsX>`, `Root<JsX>` | the JS type (`string`, `object`, `Date`, `bigint`, …; `JsValue` is `unknown \| undefined`, `JsBuffer` is `ArrayBufferView`, `JsTypedArray<u8>` is `Uint8Array \| Uint8ClampedArray`) | the same, since a handle can be returned as it came in (`JsValue` is `unknown`) |
@@ -352,6 +352,19 @@ a `Uint8Array`, so a `u8` typed-array argument (`Vec<u8>`, `Uint8Array<T>`,
 `Handle<JsTypedArray<u8>>`) is declared `Uint8Array | Uint8ClampedArray`. TypeScript
 5.9 doesn't treat one as assignable to the other. A returned `Vec<u8>` or
 `Uint8Array<T>` creates a `Uint8Array`; a returned handle may be either.
+
+An `Array<T>` argument is declared `readonly Item[]`: the extractor copies the
+elements and never mutates the array, so a readonly array, or one frozen with
+`Object.freeze`, is accepted, and TypeScript allows either. A `Handle<JsArray>` is
+the caller's own array, which Rust may mutate, so it's declared `unknown[]` in both
+directions, TypeScript's way of saying a function may mutate an array. That rejects
+a readonly array even when the Rust code only reads it: a function that doesn't
+mutate its argument can take `Array<T>` to say so. (Declaring the handle `readonly`
+as an argument but mutable as a return would let a frozen array come back looking
+mutable; declaring it `readonly` both ways would make every new array a function
+returns readonly to its callers. A read-only alternative to `JsArray` that keeps
+Rust from mutating it could get `readonly` declarations in both directions; see
+[Follow-up work](#follow-up-work).)
 
 `Handle<JsValue>` and `()` accept any argument, including an omitted one, so as
 arguments they're `unknown | undefined`, which the optional-argument rule declares
@@ -1032,6 +1045,11 @@ object be given a `then` property at runtime: that's the structural-typing
 limitation TypeScript accepts for its own `Promise.resolve`.
 
 ## Follow-up work
+
+- **A read-only array handle.** A `JsArray` alternative whose API doesn't let Rust
+  mutate the array could be declared `readonly unknown[]` in both directions, so
+  functions that keep or return the caller's array (rather than copying it with
+  `Array<T>`) could accept readonly arrays.
 
 - **Generation-time reporting of `unknown`s.** Record each position that fell back
   to `unknown` (the export, the position, and the Rust type) and report them when the

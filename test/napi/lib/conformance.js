@@ -74,6 +74,12 @@ const SAMPLES = [
   ["[1]", () => [1], "[1]"],
   ['[1, "s"]', () => [1, "s"], '[1, "s"]'],
   ['[1, "s", true]', () => [1, "s", true], '[1, "s", true]'],
+  // TypeScript types a frozen array `readonly number[]`.
+  [
+    "Object.freeze([1, 2])",
+    () => Object.freeze([1, 2]),
+    "Object.freeze([1, 2])",
+  ],
   // Every typed-array kind, so each typed-array row has a value it accepts.
   ...TYPED_ARRAYS.map((kind) => [
     kind,
@@ -115,6 +121,19 @@ const JSON_STRINGIFY =
   "so any value with the same JSON as a declared one is accepted (a Date " +
   "becomes its ISO string; a typed array, ArrayBuffer, Error, or Promise an " +
   "object; a function or symbol `undefined`).";
+
+// A JSON shape describes both directions, so its arrays are `T[]`.
+const JSON_MUTABLE_ARRAYS =
+  "A JSON shape serves both directions, so its arrays are declared `T[]`, " +
+  "which a readonly array isn't assignable to, though the runtime only " +
+  "serializes it (Alternatives considered section 9).";
+
+// Readonly is a compile-time promise about mutation.
+const HANDLE_MAY_MUTATE =
+  "A `Handle<JsArray>` is the caller's own array, which Rust may mutate, so " +
+  "it's declared `unknown[]` (TypeScript's way of saying a function may " +
+  "mutate an array), which a readonly array isn't assignable to. Taking " +
+  "`Array<T>` instead promises not to mutate it (`readonly T[]`).";
 
 // TypeScript has no integer or range types.
 const JSON_INTEGER =
@@ -181,6 +200,18 @@ const EXCEPTIONS = [
     "conformArgJsonRc",
     "conformArgJsonRefCell",
   ].map((name) => ({ name, sample: "NaN", reason: JSON_NAN })),
+  ...["conformArgJsonVecF64", "conformArgJsonBoxSlice"].map((name) => ({
+    name,
+    sample: "Object.freeze([1, 2])",
+    reason: JSON_MUTABLE_ARRAYS,
+  })),
+  ...["Object.freeze([1, 2])", "returned Object.freeze([1, 2])"].map(
+    (sample) => ({
+      name: "conformEchoHandleArray",
+      sample,
+      reason: HANDLE_MAY_MUTATE,
+    })
+  ),
   ...["conformRetJsonF64", "conformRetJsonF32"].map((name) => ({
     name,
     sample: "null",

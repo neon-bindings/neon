@@ -259,8 +259,11 @@ where
     T: IntoIterator,
     T::Item: TsFromJs,
 {
+    // The extractor only reads the array (it copies the elements), so it
+    // promises not to mutate it, and a readonly array type-checks too. A
+    // `Handle<JsArray>` stays `unknown[]`: Rust can mutate it.
     fn ts_from_js() -> Cow<'static, str> {
-        array_of(&T::Item::ts_from_js()).into()
+        format!("readonly {}", array_of(&T::Item::ts_from_js())).into()
     }
 
     fn ts_from_js_collect(decls: &mut BTreeMap<String, String>) {
@@ -2116,7 +2119,12 @@ mod tests {
 
     #[test]
     fn array_extractor_is_a_js_array() {
-        assert_eq!(<Array<Vec<String>>>::ts_from_js(), "string[]");
+        assert_eq!(<Array<Vec<String>>>::ts_from_js(), "readonly string[]");
+        assert_eq!(
+            <Array<Vec<Array<Vec<f64>>>>>::ts_from_js(),
+            "readonly (readonly number[])[]"
+        );
+        assert_eq!(<Array<Vec<String>>>::ts_into_js(), "string[]");
         assert_eq!(
             <Array<Vec<Option<f64>>>>::ts_into_js(),
             "(number | undefined)[]"
