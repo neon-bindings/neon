@@ -94,6 +94,12 @@ const SAMPLES = [
     "new DataView(new ArrayBuffer(1))",
   ],
   ["ArrayBuffer", () => new ArrayBuffer(1), "new ArrayBuffer(1)"],
+  // Structurally like an `ArrayBufferView`, but not a view.
+  [
+    "view look-alike",
+    () => ({ buffer: new ArrayBuffer(1), byteOffset: 0, byteLength: 1 }),
+    "{ buffer: new ArrayBuffer(1), byteOffset: 0, byteLength: 1 }",
+  ],
   ["Date", () => new Date(0), "new Date(0)"],
   ["Error", () => new Error("e"), 'new Error("e")'],
   ["Promise", () => Promise.resolve(1), "Promise.resolve(1)"],

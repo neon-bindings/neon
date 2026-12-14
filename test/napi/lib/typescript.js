@@ -12,7 +12,7 @@ describe("TypeScript declaration generation", () => {
   it("references Node's types when it uses Buffer", () => {
     assert.ok(
       declarations.includes(
-        "export declare function tsEchoBuffer(b: ArrayBufferView): Buffer;"
+        "export declare function tsEchoBuffer(b: NodeJS.ArrayBufferView): Buffer;"
       ),
       `Expected tsEchoBuffer declaration, got:\n${declarations}`
     );
@@ -935,7 +935,7 @@ describe("TypeScript declaration generation", () => {
           "export { __neon_class_ArrayBufferView as ArrayBufferView };"
         ) &&
         declarations.includes(
-          "export declare function tsEchoBuffer(b: ArrayBufferView): Buffer;"
+          "export declare function tsEchoBuffer(b: NodeJS.ArrayBufferView): Buffer;"
         ),
       `Expected ArrayBufferView declared internally, got:\n${declarations}`
     );
@@ -1374,7 +1374,7 @@ describe("TypeScript declaration generation", () => {
       lookalikeErrors && lookalikeErrors.includes("TS2345"),
       `Expected a look-alike object to be rejected (TS2345), got:\n${lookalikeErrors}`
     );
-    // A buffer handle is declared `ArrayBufferView`, not `Buffer |
+    // A buffer handle is declared `NodeJS.ArrayBufferView`, not `Buffer |
     // ArrayBufferView`, whose merged signatures would allow an encoding that a
     // plain typed array ignores.
     const hexErrors = tsc({
