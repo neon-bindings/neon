@@ -830,8 +830,12 @@ TypeScript generation is behind a `typescript` feature on `neon`:
 neon = { version = "...", features = ["typescript"] }
 ```
 
-When off (the default), no metadata is emitted, no extra dependencies are pulled,
-and there is zero impact on existing users (verified across the napi feature matrix).
+When off (the default), no metadata is emitted, `neon`'s TypeScript dependencies
+(`neon-typescript` and `unicode-ident`) aren't pulled in, the `neon::typescript`
+module doesn't exist, and there is zero impact on existing users (verified across
+the napi feature matrix). (`neon-macros` uses `unicode-ident` regardless, to check
+JavaScript identifiers in class and export names, but `proc-macro2` already depends
+on it.)
 
 ## Type providers
 

@@ -32,12 +32,12 @@ semver = "1.0.20"
 smallvec = "1.11.2"
 once_cell = "1.18.0"
 neon-macros = { version = "=1.1.1", path = "../neon-macros" }
-neon-typescript = { version = "0.1.0", path = "../neon-typescript" }
+neon-typescript = { version = "0.1.0", path = "../neon-typescript", optional = true }
 aquamarine = { version = "0.3.2", optional = true }
 easy-cast = { version = "0.5.2", optional = true }
 doc-comment = { version = "0.3.3", optional = true }
 send_wrapper = "0.6.0"
-unicode-ident = "1.0.12"
+unicode-ident = { version = "1.0.12", optional = true }
 serde = { version = "1.0.197", optional = true }
 serde_json = { version = "1.0.114", optional = true }
 
@@ -57,7 +57,7 @@ serde = ["dep:serde", "dep:serde_json"]
 # generate() are always available; `neon-macros/typescript` makes the export
 # and class macros emit type metadata (without it they emit none, so there is
 # no code-size cost when this is off). JSON exports additionally need `serde`.
-typescript = ["neon-macros/typescript"]
+typescript = ["neon-macros/typescript", "dep:neon-typescript", "dep:unicode-ident"]
 
 # Enable the creation of external binary buffers. This is disabled by default
 # since these APIs fail at runtime in environments that enable the V8 memory
@@ -110,4 +110,5 @@ features = [
     "napi-experimental",
     "doc-dependencies",
     "sys",
+    "typescript",
 ]

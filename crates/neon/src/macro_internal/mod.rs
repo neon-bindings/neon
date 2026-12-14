@@ -42,9 +42,11 @@ pub static TYPE_METADATA: [ExportMeta];
 // position: JSON (`TsJsonProbe`, which lives in `neon-typescript` so adapters
 // can hang a rung on it), bare arguments (`TsFromJsProbe`), or bare returns
 // (`TsIntoJsProbe`). See `neon::typescript` for details.
+#[cfg(feature = "typescript")]
 pub use crate::typescript::{
     TsFromJs, TsFromJsFallback, TsFromJsProbe, TsIntoJs, TsIntoJsFallback, TsIntoJsProbe,
 };
+#[cfg(feature = "typescript")]
 pub use neon_typescript::{
     IsOptionFallback, IsOptionProbe, IsResultFallback, IsResultProbe, TsJsonFallback,
     TsJsonOkProbe, TsJsonProbe,
