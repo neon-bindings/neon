@@ -1005,6 +1005,31 @@ describe("TypeScript declaration generation", () => {
     assert.throws(() => addon.tsReceiverNumber.call({}), TypeError);
     assert.throws(() => addon.tsReceiverNumber.call("1"), TypeError);
     assert.throws(() => addon.tsReceiverOptional.call(undefined), TypeError);
+    // The wrappers' `valueOf` functions were captured when the addon loaded,
+    // so replacing them, or the globals, afterward doesn't change unboxing.
+    const originals = {
+      Number,
+      number: Number.prototype.valueOf,
+      string: String.prototype.valueOf,
+      boolean: Boolean.prototype.valueOf,
+      bigint: BigInt.prototype.valueOf,
+    };
+    try {
+      Number.prototype.valueOf = () => 99;
+      String.prototype.valueOf = () => "patched";
+      Boolean.prototype.valueOf = () => true;
+      BigInt.prototype.valueOf = () => 99n;
+      globalThis.Number = function NotNumber() {};
+      assert.strictEqual(addon.tsReceiverNumber.call(1), 1);
+      assert.strictEqual(addon.tsReceiverString.call("abc"), "abc");
+      assert.strictEqual(addon.tsReceiverBoolean.call(false), false);
+    } finally {
+      globalThis.Number = originals.Number;
+      Number.prototype.valueOf = originals.number;
+      String.prototype.valueOf = originals.string;
+      Boolean.prototype.valueOf = originals.boolean;
+      BigInt.prototype.valueOf = originals.bigint;
+    }
     // An object receiver gets the boxed object, as before.
     const boxed = addon.tsReceiverObject.call(1);
     assert.ok(boxed instanceof Number);

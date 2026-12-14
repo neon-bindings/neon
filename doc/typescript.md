@@ -741,7 +741,10 @@ however it's called: a primitive receiver arrives boxed (`f.call(1)` passes a
 receiver that doesn't convert as it is, but is a boxed number, string, boolean, or
 bigint, is converted from its primitive: `this: f64` accepts `f.call(1)` (and,
 indistinguishably, `f.call(new Number(1))`), while `this: Handle<JsObject>` still
-gets the `Number` object. A receiver's declared type has no `null` or `undefined`
+gets the `Number` object. The primitive is read with the wrapper's original
+`prototype.valueOf`, which is also the brand check; with Node-API 6, those are
+captured when the module loads, so code that later replaces them, or rebinds
+`globalThis.Number`, doesn't change how receivers convert. A receiver's declared type has no `null` or `undefined`
 member, even for `this: Option<T>`, since the function can't receive either; a
 receiver of `Option<T>` is declared `T`.
 

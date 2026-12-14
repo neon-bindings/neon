@@ -23,6 +23,11 @@ pub mod object {
 
 #[cfg(all(feature = "napi-6", feature = "futures"))]
 mod futures;
+mod receiver;
+
+#[cfg(feature = "napi-6")]
+pub(crate) use self::receiver::capture_value_of_functions;
+pub use self::receiver::receiver_from_js;
 
 type Export<'cx> = (&'static str, Handle<'cx, JsValue>);
 
@@ -34,61 +39,6 @@ pub static MAIN: [for<'cx> fn(ModuleContext<'cx>) -> NeonResult<()>];
 
 #[linkme::distributed_slice]
 pub static TYPE_METADATA: [ExportMeta];
-
-// ——— Receivers ———
-
-/// Extract a function's `this` argument.
-///
-/// A native function gets its receiver the way a sloppy-mode function does: a
-/// primitive receiver arrives boxed (`f.call(1)` passes a `Number` object), and
-/// `null` or `undefined` arrives as the global object. So if the receiver
-/// doesn't convert as it is, and it's a boxed number, string, boolean, or
-/// bigint, its primitive is tried too. That only adds calls that would
-/// otherwise throw: a receiver that converts as it is (to `Handle<JsObject>`,
-/// say) is unchanged.
-#[doc(hidden)]
-pub fn receiver_from_js<'cx, T>(cx: &mut Cx<'cx>, this: Handle<'cx, JsValue>) -> NeonResult<T>
-where
-    T: crate::types::extract::TryFromJs<'cx>,
-{
-    use crate::types::extract::TryIntoJs;
-
-    let err = match T::try_from_js(cx, this)? {
-        Ok(value) => return Ok(value),
-        Err(err) => err,
-    };
-    if let Some(primitive) = unbox_primitive(cx, this)? {
-        if let Ok(value) = T::try_from_js(cx, primitive)? {
-            return Ok(value);
-        }
-    }
-    let err = err.try_into_js(cx)?;
-    cx.throw(err)
-}
-
-/// The primitive inside a boxed number, string, boolean, or bigint, or `None`
-/// for any other value. Each wrapper's `valueOf` is its brand check: it throws
-/// unless its receiver is that kind of wrapper.
-fn unbox_primitive<'cx>(
-    cx: &mut Cx<'cx>,
-    value: Handle<'cx, JsValue>,
-) -> NeonResult<Option<Handle<'cx, JsValue>>> {
-    use crate::{context::Context, object::Object, types::JsFunction};
-
-    if !value.is_a::<crate::types::JsObject, _>(cx) {
-        return Ok(None);
-    }
-    for wrapper in ["Number", "String", "Boolean", "BigInt"] {
-        let constructor: Handle<JsFunction> = cx.global(wrapper)?;
-        let prototype: Handle<crate::types::JsObject> = constructor.get(cx, "prototype")?;
-        let value_of: Handle<JsFunction> = prototype.get(cx, "valueOf")?;
-        let args: [Handle<JsValue>; 0] = [];
-        if let Ok(primitive) = cx.try_catch(|cx| value_of.call(cx, value, args)) {
-            return Ok(Some(primitive));
-        }
-    }
-    Ok(None)
-}
 
 // ——— TypeScript metadata gate ———
 //

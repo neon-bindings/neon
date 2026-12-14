@@ -65,11 +65,22 @@ fn init(cx: ModuleContext) -> NeonResult<()> {
         panic!("The `neon::main` macro must only be used once");
     }
 
+    #[cfg(any(feature = "napi-6", feature = "typescript"))]
+    let mut cx = cx;
+
+    // Capture the built-ins that receiver extraction relies on before any of
+    // the addon's own code runs, so later changes to them don't affect it (see
+    // `macro_internal::receiver`). If this fails, they're captured on first
+    // use instead.
+    #[cfg(feature = "napi-6")]
+    {
+        use crate::context::Context;
+        let _ = cx.try_catch(|cx| crate::macro_internal::capture_value_of_functions(cx));
+    }
+
     // Attaching the generated declarations is best-effort: it's a diagnostic
     // feature, so a failure (e.g. a shadowed `Symbol` global) must not keep
     // the addon from loading. Any exception it throws is caught and dropped.
-    #[cfg(feature = "typescript")]
-    let mut cx = cx;
     #[cfg(feature = "typescript")]
     {
         use crate::context::Context;
