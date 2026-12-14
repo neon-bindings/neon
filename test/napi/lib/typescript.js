@@ -1002,6 +1002,16 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(fromObject, null);
   });
 
+  it("doesn't describe a LazyLock alias by its spelling", () => {
+    assert.ok(
+      declarations.includes(
+        "export declare const CONFORM_LAZY_LOCK_ALIAS: number | undefined;"
+      ),
+      `Expected CONFORM_LAZY_LOCK_ALIAS: number | undefined, got:\n${declarations}`
+    );
+    assert.strictEqual(addon.CONFORM_LAZY_LOCK_ALIAS, undefined);
+  });
+
   it("peels a returned Result behind an alias, through the adapter", () => {
     assert.ok(
       declarations.includes(

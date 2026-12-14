@@ -48,8 +48,8 @@ pub use crate::typescript::{
 };
 #[cfg(feature = "typescript")]
 pub use neon_typescript::{
-    IsOptionFallback, IsOptionProbe, IsResultFallback, IsResultProbe, TsJsonFallback,
-    TsJsonOkProbe, TsJsonProbe,
+    IsOptionFallback, IsOptionOfFallback, IsOptionOfProbe, IsOptionProbe, IsResultFallback,
+    IsResultOkFallback, IsResultOkProbe, IsResultProbe, TsJsonFallback, TsJsonOkProbe, TsJsonProbe,
 };
 
 /// Compile-time probe for whether `T` is `Json<Option<_>>`, which also accepts
@@ -75,25 +75,48 @@ impl<T: ?Sized> IsJsonOptionFallback for &IsJsonOptionProbe<T> {
     }
 }
 
-/// Compile-time probe for whether `T` is Neon's [`Json`](crate::types::extract::Json)
-/// (rather than another type that happens to be named `Json`).
+/// Compile-time probe for whether `J` is Neon's
+/// [`Json<T>`](crate::types::extract::Json), for exactly the given `T` (rather
+/// than another type named `Json`, or an alias that changes the payload).
 #[doc(hidden)]
-pub struct IsJsonProbe<T: ?Sized>(pub PhantomData<T>);
+pub struct IsJsonOfProbe<J: ?Sized, T: ?Sized>(pub PhantomData<J>, pub PhantomData<T>);
 
 #[cfg(feature = "serde")]
-impl<T> IsJsonProbe<crate::types::extract::Json<T>> {
-    pub fn is_json(&self) -> bool {
+impl<T> IsJsonOfProbe<crate::types::extract::Json<T>, T> {
+    pub fn is_json_of(&self) -> bool {
         true
     }
 }
 
 #[doc(hidden)]
-pub trait IsJsonFallback {
-    fn is_json(&self) -> bool;
+pub trait IsJsonOfFallback {
+    fn is_json_of(&self) -> bool;
 }
 
-impl<T: ?Sized> IsJsonFallback for &IsJsonProbe<T> {
-    fn is_json(&self) -> bool {
+impl<J: ?Sized, T: ?Sized> IsJsonOfFallback for &IsJsonOfProbe<J, T> {
+    fn is_json_of(&self) -> bool {
+        false
+    }
+}
+
+/// Compile-time probe for whether `L` is `std::sync::LazyLock<T, _>`, for
+/// exactly the given `T` (an exported `LazyLock` converts through its value).
+#[doc(hidden)]
+pub struct IsLazyLockOfProbe<L: ?Sized, T: ?Sized>(pub PhantomData<L>, pub PhantomData<T>);
+
+impl<T, F> IsLazyLockOfProbe<std::sync::LazyLock<T, F>, T> {
+    pub fn is_lazy_lock_of(&self) -> bool {
+        true
+    }
+}
+
+#[doc(hidden)]
+pub trait IsLazyLockOfFallback {
+    fn is_lazy_lock_of(&self) -> bool;
+}
+
+impl<L: ?Sized, T: ?Sized> IsLazyLockOfFallback for &IsLazyLockOfProbe<L, T> {
+    fn is_lazy_lock_of(&self) -> bool {
         false
     }
 }

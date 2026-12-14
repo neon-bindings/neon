@@ -190,6 +190,10 @@ conform_arg! {
     conform_arg_big_uint64_array: BigUint64Array<Vec<u64>>,
 
 
+    // Wrappers behind aliases that change the payload (see `aliases`).
+    conform_arg_json_vec_alias: aliases::Json<f64>,
+    conform_arg_option_array_alias: array_option::Option<Json<f64>>,
+
     // Built-in JSON shapes.
     conform_arg_json_f64: Json<f64>,
     conform_arg_json_f32: Json<f32>,
@@ -278,6 +282,9 @@ conform_ret! {
     conform_ret_unit: () = [()],
     conform_ret_date: Date = [Date(0.0)],
     conform_ret_option_f64: Option<f64> = [Some(1.0), None],
+    conform_ret_result_vec_alias: aliases::Result<f64> = [Ok(vec![3.0])],
+    conform_ret_json_vec_alias: aliases::Json<f64> = [Json(vec![1.0])],
+    conform_ret_option_array_alias: array_option::Option<Json<f64>> = [Array(vec![Json(1.0)])],
     conform_ret_box_f64: Box<f64> = [Box::new(1.5)],
     conform_ret_result_f64: Result<f64, String> = [Ok(1.0)],
     conform_ret_either_f64_string: Either<f64, String> = [
@@ -399,6 +406,7 @@ conform_ret! {
     conform_ret_json_export_result: Result<f64, String> = [Ok(1.5)],
     conform_ret_json_export_result_alias: ApiResult<f64> = [Ok(1.5)],
     conform_ret_json_export_vec: Vec<f64> = [vec![1.5]],
+    conform_ret_json_export_result_vec_alias: aliases::Result<f64> = [Ok(vec![3.0])],
 }
 
 // JSON `Option` arguments behind aliases accept `undefined` and omission,
@@ -414,6 +422,27 @@ fn conform_arg_json_maybe_alias(_x: Maybe<f64>) -> bool {
 #[neon::export]
 fn conform_arg_json_option_alias(_x: JsonMaybe<f64>) -> bool {
     true
+}
+
+/// Aliases spelled like Neon's wrappers but with a different payload (or no
+/// wrapper at all), which the macro must not describe by their spelling.
+mod aliases {
+    pub type Result<T> = std::result::Result<Vec<T>, String>;
+    pub type Json<T> = neon::types::extract::Json<Vec<T>>;
+    pub type Option<T> = Vec<T>;
+    pub type LazyLock<T> = std::option::Option<T>;
+
+    #[neon::export(json)]
+    fn conform_arg_json_option_vec_alias(_x: Option<f64>) -> bool {
+        true
+    }
+
+    #[neon::export]
+    const CONFORM_LAZY_LOCK_ALIAS: LazyLock<u32> = None;
+}
+
+mod array_option {
+    pub type Option<T> = neon::types::extract::Array<Vec<T>>;
 }
 
 /// A `Result` alias whose name doesn't say `Result`.

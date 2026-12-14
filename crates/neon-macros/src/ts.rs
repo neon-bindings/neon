@@ -90,23 +90,25 @@ fn describe(ty: &syn::Type, json: bool, position: Position, peel: bool) -> TsTok
 
     // A returned `Result` is control flow, not data: the `Err` is thrown, so
     // only the `Ok` type is observable. The runtime recognizes a `Result` by
-    // type; the macro can only see the spelling, so a name that looks like a
-    // `Result` is peeled (keeping the payload visible to the JSON adapter
-    // lookup), confirmed by a type probe, and a JSON return that doesn't look
-    // like one is still checked, in case it's an alias.
+    // type, and so do these probes. A JSON return is always checked by type
+    // (`TsJsonOkProbe` also consults an adapter, for the `Ok` type, whatever
+    // the `Result` is spelled). A bare return spelled like `Result<T, E>` is
+    // peeled to the `T` it's spelled with, keeping a `Json<T>` inside it
+    // visible to the adapter lookup, but only once a probe confirms that's
+    // really its `Ok` type (an alias can change it).
     if peel {
-        if let Some(ok) = peel_result(&ty) {
-            return choose(
-                is_result(&ty),
-                describe_unpeeled(&ok, json, position),
-                describe_unpeeled(&ty, json, position),
-            );
-        }
         if json {
             return choose(
                 is_result(&ty),
                 json_ok_probe(&ty),
                 json_payload(&ty, position),
+            );
+        }
+        if let Some(ok) = peel_result(&ty) {
+            return choose(
+                is_result_ok(&ty, &ok),
+                describe_unpeeled(&ok, json, position),
+                describe_unpeeled(&ty, json, position),
             );
         }
     }
@@ -122,11 +124,12 @@ fn describe_unpeeled(ty: &syn::Type, json: bool, position: Position) -> TsTokens
 
     // Look through a top-level `Json<T>` so an adapter's `TsJsonExt` (which only
     // works at a concrete call site with the user's import in scope) can
-    // describe a foreign payload. A type probe confirms it's Neon's `Json`, not
-    // another type with that name.
+    // describe a foreign payload. A type probe confirms it's Neon's `Json` of
+    // that payload, not another type with that name, or an alias that changes
+    // the payload.
     if let Some(payload) = outer_json(ty) {
         return choose(
-            is_json(ty),
+            is_json_of(ty, &payload),
             json_payload(&payload, position),
             bare(ty, position),
         );
@@ -144,8 +147,12 @@ fn describe_unpeeled(ty: &syn::Type, json: bool, position: Position) -> TsTokens
                 Position::Param => " | null | undefined",
                 Position::Return => " | undefined",
             };
+            let condition = {
+                let (is_option, is_json) = (is_option_of(ty, &inner), is_json_of(&inner, &payload));
+                quote::quote!(#is_option && #is_json)
+            };
             return choose(
-                is_json(&inner),
+                condition,
                 optional(json_probe(&payload), suffix),
                 bare(ty, position),
             );
@@ -213,11 +220,51 @@ fn is_json_option(ty: &syn::Type) -> TokenStream {
     })
 }
 
-/// An expression that's true if `ty` is Neon's `Json`.
-fn is_json(ty: &syn::Type) -> TokenStream {
+/// An expression that's true if `ty` is `Result<ok, _>`.
+fn is_result_ok(ty: &syn::Type, ok: &syn::Type) -> TokenStream {
     quote::quote!({
-        use neon::macro_internal::IsJsonFallback as _;
-        (&neon::macro_internal::IsJsonProbe::<#ty>(std::marker::PhantomData)).is_json()
+        use neon::macro_internal::IsResultOkFallback as _;
+        (&neon::macro_internal::IsResultOkProbe::<#ty, #ok>(
+            std::marker::PhantomData,
+            std::marker::PhantomData,
+        ))
+            .is_result_ok()
+    })
+}
+
+/// An expression that's true if `ty` is `Option<inner>`.
+fn is_option_of(ty: &syn::Type, inner: &syn::Type) -> TokenStream {
+    quote::quote!({
+        use neon::macro_internal::IsOptionOfFallback as _;
+        (&neon::macro_internal::IsOptionOfProbe::<#ty, #inner>(
+            std::marker::PhantomData,
+            std::marker::PhantomData,
+        ))
+            .is_option_of()
+    })
+}
+
+/// An expression that's true if `ty` is Neon's `Json<payload>`.
+fn is_json_of(ty: &syn::Type, payload: &syn::Type) -> TokenStream {
+    quote::quote!({
+        use neon::macro_internal::IsJsonOfFallback as _;
+        (&neon::macro_internal::IsJsonOfProbe::<#ty, #payload>(
+            std::marker::PhantomData,
+            std::marker::PhantomData,
+        ))
+            .is_json_of()
+    })
+}
+
+/// An expression that's true if `ty` is `std::sync::LazyLock<inner, _>`.
+fn is_lazy_lock_of(ty: &syn::Type, inner: &syn::Type) -> TokenStream {
+    quote::quote!({
+        use neon::macro_internal::IsLazyLockOfFallback as _;
+        (&neon::macro_internal::IsLazyLockOfProbe::<#ty, #inner>(
+            std::marker::PhantomData,
+            std::marker::PhantomData,
+        ))
+            .is_lazy_lock_of()
     })
 }
 
@@ -226,8 +273,18 @@ fn is_json(ty: &syn::Type) -> TokenStream {
 /// Its value is converted like a return value. A `LazyLock<T>` converts
 /// through the value it holds, so describe `T`.
 pub(crate) fn global(ty: &syn::Type, json: bool) -> TsTokens {
-    let ty = first_type_arg(ty, &["LazyLock"]).unwrap_or_else(|| ty.clone());
-    value(&ty, json)
+    match first_type_arg(ty, &["LazyLock"]) {
+        Some(inner) if !type_needs_fallback(ty) => {
+            let ty = substitute_lifetimes_with_static(ty);
+            let inner = substitute_lifetimes_with_static(&inner);
+            choose(
+                is_lazy_lock_of(&ty, &inner),
+                value(&inner, json),
+                value(&ty, json),
+            )
+        }
+        _ => value(ty, json),
+    }
 }
 
 /// Tokens describing a JSON payload `ty` (of a `Json<T>`, or of any position in
@@ -240,16 +297,26 @@ pub(crate) fn global(ty: &syn::Type, json: bool) -> TsTokens {
 /// (`T | null | undefined`, which a trailing parameter renders as `x?: T | null`).
 /// A returned `None` serializes to `null`, so returns keep the JSON shape.
 fn json_payload(ty: &syn::Type, position: Position) -> TsTokens {
-    match (position, first_type_arg(ty, &["Option"])) {
-        (Position::Param, Some(inner)) => optional(json_probe(&inner), " | null | undefined"),
-        // An `Option` behind an alias (`type Maybe<T> = Option<T>`): its JSON
-        // type is already `T | null`.
-        (Position::Param, None) => choose(
-            is_option(ty),
-            optional(json_probe(ty), " | undefined"),
-            json_probe(ty),
+    if let Position::Return = position {
+        return json_probe(ty);
+    }
+    // An `Option` behind an alias (`type Maybe<T> = Option<T>`), or a type
+    // named `Option` that isn't one: its JSON type, already `T | null` for an
+    // `Option`, comes from the whole type.
+    let by_type = choose(
+        is_option(ty),
+        optional(json_probe(ty), " | undefined"),
+        json_probe(ty),
+    );
+    match first_type_arg(ty, &["Option"]) {
+        // Spelled `Option<T>`: describe `T` (visible to the adapter lookup),
+        // once a probe confirms that's what it is.
+        Some(inner) => choose(
+            is_option_of(ty, &inner),
+            optional(json_probe(&inner), " | null | undefined"),
+            by_type,
         ),
-        (Position::Return, _) => json_probe(ty),
+        None => by_type,
     }
 }
 

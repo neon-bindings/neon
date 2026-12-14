@@ -215,7 +215,12 @@ const EXCEPTIONS = [
     "conformArgJsonRc",
     "conformArgJsonRefCell",
   ].map((name) => ({ name, sample: "NaN", reason: JSON_NAN })),
-  ...["conformArgJsonVecF64", "conformArgJsonBoxSlice"].map((name) => ({
+  ...[
+    "conformArgJsonVecF64",
+    "conformArgJsonBoxSlice",
+    "conformArgJsonVecAlias",
+    "conformArgJsonOptionVecAlias",
+  ].map((name) => ({
     name,
     sample: "Object.freeze([1, 2])",
     reason: JSON_MUTABLE_ARRAYS,

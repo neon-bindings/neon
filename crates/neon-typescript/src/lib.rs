@@ -190,6 +190,50 @@ impl<T: ?Sized> IsResultFallback for &IsResultProbe<T> {
     }
 }
 
+/// Compile-time probe for whether `R` is `Result<T, _>`, for exactly the given
+/// `T`. The macros use it to confirm that a type spelled like `Result<T, E>`
+/// really is one with that `Ok` type, not an alias that changes it (`type
+/// Result<T> = std::result::Result<Vec<T>, String>`).
+pub struct IsResultOkProbe<R: ?Sized, T: ?Sized>(pub PhantomData<R>, pub PhantomData<T>);
+
+impl<T, E> IsResultOkProbe<Result<T, E>, T> {
+    pub fn is_result_ok(&self) -> bool {
+        true
+    }
+}
+
+/// Fallback for [`IsResultOkProbe`].
+pub trait IsResultOkFallback {
+    fn is_result_ok(&self) -> bool;
+}
+
+impl<R: ?Sized, T: ?Sized> IsResultOkFallback for &IsResultOkProbe<R, T> {
+    fn is_result_ok(&self) -> bool {
+        false
+    }
+}
+
+/// Compile-time probe for whether `O` is `Option<T>`, for exactly the given `T`
+/// (see [`IsResultOkProbe`]).
+pub struct IsOptionOfProbe<O: ?Sized, T: ?Sized>(pub PhantomData<O>, pub PhantomData<T>);
+
+impl<T> IsOptionOfProbe<Option<T>, T> {
+    pub fn is_option_of(&self) -> bool {
+        true
+    }
+}
+
+/// Fallback for [`IsOptionOfProbe`].
+pub trait IsOptionOfFallback {
+    fn is_option_of(&self) -> bool;
+}
+
+impl<O: ?Sized, T: ?Sized> IsOptionOfFallback for &IsOptionOfProbe<O, T> {
+    fn is_option_of(&self) -> bool {
+        false
+    }
+}
+
 /// Compile-time probe for whether `T` is an `Option`. A JSON `Option` argument
 /// also accepts `undefined` (see `neon`'s `Json` extractor), which the macros
 /// declare; this finds an `Option` behind an alias.
