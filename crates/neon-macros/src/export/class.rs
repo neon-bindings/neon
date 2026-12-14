@@ -47,6 +47,14 @@ pub(super) fn export(meta: meta::Meta, input: syn::ItemImpl) -> proc_macro::Toke
                 .into();
         }
     }
+    if let Some(error) = crate::name::export_name_error(&export_name) {
+        let span = meta
+            .export_name
+            .as_ref()
+            .or(meta.class_name.as_ref())
+            .map_or(class_ident.span(), |lit| lit.span());
+        return syn::Error::new(span, error).into_compile_error().into();
+    }
     let js_class_name = js_class_name.map(syn::LitStr::value);
 
     // Generate the class using the existing class implementation

@@ -10,6 +10,16 @@ pub(super) fn export(
     // Name for the registered create function
     let create_name = quote::format_ident!("__NEON_EXPORT_CREATE__{name}");
 
+    let export_name_value = meta
+        .name
+        .as_ref()
+        .map_or_else(|| name.to_string(), syn::LitStr::value);
+    if let Some(error) = crate::name::export_name_error(&export_name_value) {
+        let span = meta.name.as_ref().map_or(name.span(), |lit| lit.span());
+        let error = syn::Error::new(span, error).into_compile_error();
+        return Box::new(syn::Expr::Verbatim(error));
+    }
+
     // Default export name as identity unless a name is provided
     let export_name = meta
         .name

@@ -185,6 +185,18 @@ pub(crate) fn js_class_name_error(name: &str) -> Option<String> {
     }
 }
 
+/// Why `name` can't be a module export name, if it can't. Exports are set as
+/// properties of the module's exports object, and setting `__proto__` replaces
+/// that object's prototype instead of adding a property, so the export would
+/// never appear.
+pub(crate) fn export_name_error(name: &str) -> Option<String> {
+    (name == "__proto__").then(|| {
+        "`__proto__` can't be used as an export name: setting it on the module's \
+         exports replaces their prototype instead of adding an export"
+            .to_string()
+    })
+}
+
 /// `s` as a JavaScript string literal, for splicing into generated JS source.
 pub(crate) fn js_string_literal(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);

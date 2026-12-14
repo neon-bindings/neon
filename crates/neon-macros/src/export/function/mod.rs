@@ -114,6 +114,10 @@ pub(super) fn export(meta: meta::Meta, input: syn::ItemFn) -> proc_macro::TokenS
         Some(lit) => lit.value(),
         None => crate::name::to_camel_case(&name.to_string()),
     };
+    if let Some(error) = crate::name::export_name_error(&export_name_str) {
+        let span = meta.name.as_ref().map_or(name.span(), |lit| lit.span());
+        return syn::Error::new(span, error).into_compile_error().into();
+    }
     let export_name = quote::quote!(#export_name_str);
 
     // Generate the function that is registered to create the function on addon initialization.

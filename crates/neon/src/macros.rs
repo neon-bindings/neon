@@ -771,6 +771,9 @@ pub use neon_macros::main;
 ///
 /// By default, items will be exported with their Rust name. Exports may
 /// be renamed by providing the `name` attribute.
+/// Any string can be an export name except `__proto__`, which is a compile
+/// error: setting it on the module's exports would replace their prototype
+/// instead of adding an export.
 ///
 /// ```
 /// #[neon::export(name = "myGreeting")]
