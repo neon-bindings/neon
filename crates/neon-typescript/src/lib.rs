@@ -357,7 +357,15 @@ impl<K: TsJson + Ord, V: TsJson> TsJson for BTreeMap<K, V> {
 // the macro peels it before consulting this trait, because the `Err` is thrown.)
 impl<T: TsJson, E: TsJson> TsJson for Result<T, E> {
     fn ts_json() -> Cow<'static, str> {
-        format!("{{ Ok: {} }} | {{ Err: {} }}", T::ts_json(), E::ts_json()).into()
+        // Each variant excludes the other's key: TypeScript's excess-property
+        // check allows a property that's in any member of a union, so
+        // `{ Ok: 1, Err: "x" }` would otherwise match, though serde rejects it.
+        format!(
+            "{{ Ok: {}; Err?: never }} | {{ Err: {}; Ok?: never }}",
+            T::ts_json(),
+            E::ts_json()
+        )
+        .into()
     }
 
     fn ts_json_collect(decls: &mut BTreeMap<String, String>) {
@@ -526,7 +534,7 @@ mod tests {
     fn result_as_data_is_externally_tagged() {
         assert_eq!(
             <Result<String, u32>>::ts_json(),
-            "{ Ok: string } | { Err: number }"
+            "{ Ok: string; Err?: never } | { Err: number; Ok?: never }"
         );
     }
 

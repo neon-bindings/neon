@@ -262,7 +262,7 @@ so it's described as `T`.
    | `HashMap<K, V>`, `BTreeMap<K, V>` | `Record<string, V>` (emitted as `globalThis.Record`; see [Generation and output](#generation-and-output)) |
    | `(A, B)`, `(A, B, C)` | `[A, B]`, `[A, B, C]` |
    | `Box<T>`, `Arc<T>`, `Rc<T>`, `RefCell<T>`, `&T` | `T` (serialized transparently; includes unsized `Box<str>`, `Arc<[T]>`, …) |
-   | `Result<T, E>` (as data) | `{ Ok: T } \| { Err: E }` |
+   | `Result<T, E>` (as data) | `{ Ok: T; Err?: never } \| { Err: E; Ok?: never }` (each variant excludes the other's key, which TypeScript's excess-property check wouldn't) |
 
    `HashMap` maps to `Record<string, V>` regardless of `K`, because JSON object keys
    are always strings. `Option<T>` is `T | null` because serde serializes `None` as a

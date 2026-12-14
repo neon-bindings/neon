@@ -681,7 +681,7 @@ describe("TypeScript declaration generation", () => {
 
   it("declares only the Ok type of a returned Result", () => {
     // The Err is thrown, so the declaration is the Ok type, not ts-rs's serde
-    // shape for Result (`{ Ok: T } | { Err: E }`). This holds through JSON and
+    // shape for Result (`{ Ok: T; Err?: never } | { Err: E; Ok?: never }`). This holds through JSON and
     // for a bare Result wrapping a Json payload.
     for (const name of ["tsJsonFallible", "tsBareFallibleJson"]) {
       const decl = declarations
@@ -897,9 +897,9 @@ describe("TypeScript declaration generation", () => {
 
   it("declares a JSON Result value as data, and a bare one as its Ok type", () => {
     for (const decl of [
-      "export declare const TS_JSON_STATUS: { Ok: number } | { Err: string };",
+      "export declare const TS_JSON_STATUS: { Ok: number; Err?: never } | { Err: string; Ok?: never };",
       "export declare const TS_BARE_STATUS: number;",
-      "  static readonly STATUS: { Ok: number } | { Err: string };",
+      "  static readonly STATUS: { Ok: number; Err?: never } | { Err: string; Ok?: never };",
     ]) {
       assert.ok(
         declarations.includes(decl),
