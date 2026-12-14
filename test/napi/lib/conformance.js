@@ -167,8 +167,16 @@ const EXCEPTIONS = [
         "Promise",
       ].map((sample) => [name, sample])
     ),
-    ["conformArgJsonOptionF64", "() => {}"],
-    ["conformArgJsonOptionF64", "symbol"],
+    // A function or symbol becomes `undefined`, which an `Option` reads as
+    // `None`, however it's spelled.
+    ...[
+      "conformArgJsonOptionF64",
+      "conformArgJsonMaybeAlias",
+      "conformArgJsonOptionAlias",
+    ].flatMap((name) => [
+      [name, "() => {}"],
+      [name, "symbol"],
+    ]),
     // A Date becomes its ISO string.
     ...[
       "conformArgJsonString",

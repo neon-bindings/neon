@@ -738,7 +738,14 @@ because TypeScript doesn't allow a required parameter after an optional one; an
 declared type, so it also applies to `ts_type` overrides (`"number | undefined"`
 becomes `x?: number`), and to JSON `Option` arguments, which are declared with
 `undefined` (see [Which conversion runs at a position](#which-conversion-runs-at-a-position)).
-It doesn't apply to `unknown`, which admits `undefined` only implicitly.
+It doesn't apply to `unknown`, which admits `undefined` only implicitly. A JSON
+`Option` is recognized by type, so an alias (`type Maybe<T> = Option<T>` in a `json`
+export, or `type Payload<T> = Json<Option<T>>`) is declared the same way. A JSON
+`Option` nested inside a bare type, as in `Array<Vec<Json<Option<T>>>>`, is declared
+with its JSON shape alone (`(T | null)[]`), though an `undefined` element is
+accepted too: a JSON shape serves both directions, so only the top-level argument
+can add `undefined` (see [Alternatives considered §9](#alternatives-considered)).
+The nested declaration is narrower than the runtime, never wider.
 
 **Collisions.** Two different items declared under one name can't both be right:
 `a::Config` and `b::Config` would get one declaration, silently mistyping every use

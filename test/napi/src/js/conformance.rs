@@ -401,6 +401,21 @@ conform_ret! {
     conform_ret_json_export_vec: Vec<f64> = [vec![1.5]],
 }
 
+// JSON `Option` arguments behind aliases accept `undefined` and omission,
+// like the spelled-out forms.
+type Maybe<T> = Option<T>;
+type JsonMaybe<T> = Json<Option<T>>;
+
+#[neon::export(json)]
+fn conform_arg_json_maybe_alias(_x: Maybe<f64>) -> bool {
+    true
+}
+
+#[neon::export]
+fn conform_arg_json_option_alias(_x: JsonMaybe<f64>) -> bool {
+    true
+}
+
 /// A `Result` alias whose name doesn't say `Result`.
 type ApiResult<T> = Result<T, String>;
 

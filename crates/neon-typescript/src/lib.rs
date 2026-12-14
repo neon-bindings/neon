@@ -190,6 +190,28 @@ impl<T: ?Sized> IsResultFallback for &IsResultProbe<T> {
     }
 }
 
+/// Compile-time probe for whether `T` is an `Option`. A JSON `Option` argument
+/// also accepts `undefined` (see `neon`'s `Json` extractor), which the macros
+/// declare; this finds an `Option` behind an alias.
+pub struct IsOptionProbe<T: ?Sized>(pub PhantomData<T>);
+
+impl<T> IsOptionProbe<Option<T>> {
+    pub fn is_option(&self) -> bool {
+        true
+    }
+}
+
+/// Fallback for [`IsOptionProbe`]: anything else isn't an `Option`.
+pub trait IsOptionFallback {
+    fn is_option(&self) -> bool;
+}
+
+impl<T: ?Sized> IsOptionFallback for &IsOptionProbe<T> {
+    fn is_option(&self) -> bool {
+        false
+    }
+}
+
 /// The JSON type of a `Result`'s `Ok` type: the same three rungs as
 /// [`TsJsonProbe`] (`TsJson`, then an adapter, then `unknown`), applied to `T`
 /// in `Result<T, E>`. Used for a returned `Result` the macros can't peel by

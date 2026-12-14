@@ -159,8 +159,16 @@ fn describe_unpeeled(ty: &syn::Type, json: bool, position: Position) -> TsTokens
 fn bare(ty: &syn::Type, position: Position) -> TsTokens {
     match position {
         // Reference arguments (`&Class`, `&RefCell<T>`) are extracted from the
-        // referent's JS value, so describe the referent.
-        Position::Param => from_js_probe(&peel_reference(ty)),
+        // referent's JS value, so describe the referent. A `Json<Option<T>>`
+        // behind an alias also accepts `undefined`, like the spelled-out form.
+        Position::Param => {
+            let ty = peel_reference(ty);
+            choose(
+                is_json_option(&ty),
+                optional(from_js_probe(&ty), " | undefined"),
+                from_js_probe(&ty),
+            )
+        }
         Position::Return => into_js_probe(ty),
     }
 }
@@ -185,6 +193,23 @@ fn is_result(ty: &syn::Type) -> TokenStream {
     quote::quote!({
         use neon::macro_internal::IsResultFallback as _;
         (&neon::macro_internal::IsResultProbe::<#ty>(std::marker::PhantomData)).is_result()
+    })
+}
+
+/// An expression that's true if `ty` is an `Option`.
+fn is_option(ty: &syn::Type) -> TokenStream {
+    quote::quote!({
+        use neon::macro_internal::IsOptionFallback as _;
+        (&neon::macro_internal::IsOptionProbe::<#ty>(std::marker::PhantomData)).is_option()
+    })
+}
+
+/// An expression that's true if `ty` is `Json<Option<_>>`.
+fn is_json_option(ty: &syn::Type) -> TokenStream {
+    quote::quote!({
+        use neon::macro_internal::IsJsonOptionFallback as _;
+        (&neon::macro_internal::IsJsonOptionProbe::<#ty>(std::marker::PhantomData))
+            .is_json_option()
     })
 }
 
@@ -217,7 +242,14 @@ pub(crate) fn global(ty: &syn::Type, json: bool) -> TsTokens {
 fn json_payload(ty: &syn::Type, position: Position) -> TsTokens {
     match (position, first_type_arg(ty, &["Option"])) {
         (Position::Param, Some(inner)) => optional(json_probe(&inner), " | null | undefined"),
-        _ => json_probe(ty),
+        // An `Option` behind an alias (`type Maybe<T> = Option<T>`): its JSON
+        // type is already `T | null`.
+        (Position::Param, None) => choose(
+            is_option(ty),
+            optional(json_probe(ty), " | undefined"),
+            json_probe(ty),
+        ),
+        (Position::Return, _) => json_probe(ty),
     }
 }
 

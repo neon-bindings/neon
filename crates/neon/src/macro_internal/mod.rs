@@ -46,8 +46,32 @@ pub use crate::typescript::{
     TsFromJs, TsFromJsFallback, TsFromJsProbe, TsIntoJs, TsIntoJsFallback, TsIntoJsProbe,
 };
 pub use neon_typescript::{
-    IsResultFallback, IsResultProbe, TsJsonFallback, TsJsonOkProbe, TsJsonProbe,
+    IsOptionFallback, IsOptionProbe, IsResultFallback, IsResultProbe, TsJsonFallback,
+    TsJsonOkProbe, TsJsonProbe,
 };
+
+/// Compile-time probe for whether `T` is `Json<Option<_>>`, which also accepts
+/// `undefined` as an argument (it deserializes as `None`).
+#[doc(hidden)]
+pub struct IsJsonOptionProbe<T: ?Sized>(pub PhantomData<T>);
+
+#[cfg(feature = "serde")]
+impl<T> IsJsonOptionProbe<crate::types::extract::Json<Option<T>>> {
+    pub fn is_json_option(&self) -> bool {
+        true
+    }
+}
+
+#[doc(hidden)]
+pub trait IsJsonOptionFallback {
+    fn is_json_option(&self) -> bool;
+}
+
+impl<T: ?Sized> IsJsonOptionFallback for &IsJsonOptionProbe<T> {
+    fn is_json_option(&self) -> bool {
+        false
+    }
+}
 
 /// Compile-time probe for whether `T` is Neon's [`Json`](crate::types::extract::Json)
 /// (rather than another type that happens to be named `Json`).
