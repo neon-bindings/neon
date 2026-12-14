@@ -1022,7 +1022,14 @@ If you commit generated declarations to source control, expect to regenerate the
 across Neon upgrades until the format is declared stable.
 
 Async exports (`#[neon::export(task)]`, `async fn`) render as `Promise<T>`; a unit
-return normalizes to `Promise<void>`.
+return normalizes to `Promise<void>`. A promise resolved with a promise, or any
+thenable, adopts its eventual value, so when `T` mentions `Promise`, or a class
+with a `then` method, it renders as `Promise<Awaited<T>>`, TypeScript's own type for
+that (a returned `Root<JsPromise>` resolves to `unknown`, not to a promise). An
+opaque `object` (`Handle<JsObject>`, `Root<JsObject>`) could be any thenable, so
+`Promise<unknown>`. Other types keep their precision, although JavaScript lets any
+object be given a `then` property at runtime: that's the structural-typing
+limitation TypeScript accepts for its own `Promise.resolve`.
 
 ## Follow-up work
 

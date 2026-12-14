@@ -960,6 +960,28 @@ describe("TypeScript declaration generation", () => {
     assert.deepStrictEqual(addon.tsJsonDate({ iso: "x" }), { iso: "x" });
   });
 
+  it("declares an async result as the value its promise adopts", async () => {
+    assert.ok(
+      declarations.includes(
+        "export declare function tsTaskPromise(value: Promise<unknown>): Promise<Awaited<Promise<unknown>>>;"
+      ) &&
+        declarations.includes(
+          "export declare function tsTaskObject(value: object): Promise<unknown>;"
+        ),
+      `Expected flattened task promises, got:\n${declarations}`
+    );
+    // The value passed to `.then` is the inner promise's value, not a promise.
+    assert.strictEqual(await addon.tsTaskPromise(Promise.resolve(42)), 42);
+    const inner = await new Promise((resolve) =>
+      addon.tsTaskPromise(Promise.resolve(42)).then(resolve)
+    );
+    assert.strictEqual(inner, 42);
+    const fromObject = await new Promise((resolve) =>
+      addon.tsTaskObject(Promise.resolve(null)).then(resolve)
+    );
+    assert.strictEqual(fromObject, null);
+  });
+
   it("peels a returned Result behind an alias, through the adapter", () => {
     assert.ok(
       declarations.includes(
@@ -1240,6 +1262,18 @@ describe("TypeScript declaration generation", () => {
     assert.ok(
       ctorErrors && ctorErrors.includes("TS2673"),
       `Expected PrivateCtor's constructor to be private (TS2673), got:\n${ctorErrors}`
+    );
+    // A promise's fulfillment value isn't a promise again.
+    const adoptErrors = tsc({
+      "adopt.ts": [
+        'import { tsTaskPromise, tsTaskObject } from "./index";',
+        "tsTaskPromise(Promise.resolve(42)).then((inner) => inner.then(console.log));",
+        "tsTaskObject(Promise.resolve(null)).then((result) => result.toString());",
+      ].join("\n"),
+    });
+    assert.ok(
+      adoptErrors && (adoptErrors.match(/TS18046/g) || []).length === 2,
+      `Expected both fulfillment values to be unknown (TS18046), got:\n${adoptErrors}`
     );
     // A receiver is declared as a `this` parameter, so a call needs the right
     // one: directly, detached, or through `.call` and `.bind`.

@@ -843,6 +843,20 @@ impl std::fmt::Display for GenerateError {
 impl std::error::Error for GenerateError {}
 
 fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String, GenerateError> {
+    let metas: Vec<&ExportMeta> = metas.into_iter().collect();
+
+    // Classes with a `then` method: a returned instance is a thenable, which a
+    // promise adopts (see `promise_of`).
+    let thenable_classes: Vec<&str> = metas
+        .iter()
+        .filter_map(|meta| match meta {
+            ExportMeta::Class(class) if class.methods.iter().any(|m| m.name == "then") => {
+                Some(class.decl_name)
+            }
+            _ => None,
+        })
+        .collect();
+
     let mut decls: BTreeMap<String, String> = BTreeMap::new();
     let mut functions: Vec<String> = Vec::new();
     let mut classes: Vec<String> = Vec::new();
@@ -874,7 +888,7 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                 let ret = (func.ret_type)();
                 let ret = if ret == "undefined" { "void" } else { &ret };
                 let ret = if func.is_async {
-                    format!("globalThis.Promise<{ret}>")
+                    promise_of(ret, &thenable_classes)
                 } else {
                     ret.to_string()
                 };
@@ -987,7 +1001,7 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                     let ret = (method.ret_type)();
                     let ret = if ret == "undefined" { "void" } else { &ret };
                     let ret_str = if method.is_async {
-                        format!("globalThis.Promise<{ret}>")
+                        promise_of(ret, &thenable_classes)
                     } else {
                         ret.to_string()
                     };
@@ -1401,6 +1415,29 @@ fn param_name(name: &str, index: usize) -> String {
 /// reaches Neon as `undefined`: N-API fills missing arguments with it. Only a
 /// trailing run, because TypeScript doesn't allow a required parameter after
 /// an optional one.
+/// The type of a promise that an async function's result `ret` resolves.
+///
+/// Resolving a promise with a promise, or any thenable, adopts its eventual
+/// value, so the fulfillment type is TypeScript's `Awaited<T>` (as for its own
+/// `Promise.resolve`). That's written only where it can matter: a type that
+/// mentions `Promise`, or a class with a `then` method. An opaque `object`
+/// could be any thenable, and its value anything, so it's `unknown`.
+fn promise_of(ret: &str, thenable_classes: &[&str]) -> String {
+    let members = union_members(ret);
+    if members.iter().any(|m| *m == "object" || *m == "unknown") {
+        return "globalThis.Promise<unknown>".to_string();
+    }
+    let thenable = contains_word(ret, "Promise")
+        || thenable_classes
+            .iter()
+            .any(|class| contains_word(ret, class));
+    if thenable {
+        format!("globalThis.Promise<globalThis.Awaited<{ret}>>")
+    } else {
+        format!("globalThis.Promise<{ret}>")
+    }
+}
+
 /// A parameter list: the `this` parameter, if any, then the positional ones.
 fn render_params(this: Option<&str>, params: &[crate::macro_internal::ParamMeta]) -> String {
     let types: Vec<Cow<'static, str>> = params.iter().map(|p| (p.ts_type)()).collect();
@@ -1932,6 +1969,29 @@ mod tests {
         assert_eq!(
             unqualify_globals("'a\\'b' globalThis.Error", &shadowed),
             "'a\\'b' Error"
+        );
+    }
+
+    #[test]
+    fn promise_of_adopts_thenables() {
+        assert_eq!(promise_of("number", &[]), "globalThis.Promise<number>");
+        assert_eq!(
+            promise_of("globalThis.Promise<unknown>", &[]),
+            "globalThis.Promise<globalThis.Awaited<globalThis.Promise<unknown>>>"
+        );
+        assert_eq!(
+            promise_of("Lazy | undefined", &["Lazy"]),
+            "globalThis.Promise<globalThis.Awaited<Lazy | undefined>>"
+        );
+        assert_eq!(promise_of("object", &[]), "globalThis.Promise<unknown>");
+        assert_eq!(
+            promise_of("object | undefined", &[]),
+            "globalThis.Promise<unknown>"
+        );
+        // A class that isn't a thenable, or only shares a prefix with one.
+        assert_eq!(
+            promise_of("LazyBox", &["Lazy"]),
+            "globalThis.Promise<LazyBox>"
         );
     }
 

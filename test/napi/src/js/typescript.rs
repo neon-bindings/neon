@@ -677,6 +677,22 @@ fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
 
+// A promise adopts a returned promise's eventual value, so these resolve to
+// whatever the argument resolves to.
+#[neon::export(task)]
+fn ts_task_promise(
+    value: neon::handle::Root<neon::types::JsPromise>,
+) -> neon::handle::Root<neon::types::JsPromise> {
+    value
+}
+
+#[neon::export(task)]
+fn ts_task_object(
+    value: neon::handle::Root<neon::types::JsObject>,
+) -> neon::handle::Root<neon::types::JsObject> {
+    value
+}
+
 // A type only ts-rs describes (no `TsJson` derive), returned through a
 // `Result` alias: the `Ok` type is still found through the adapter.
 #[derive(Serialize, ts_rs::TS)]
