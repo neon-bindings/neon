@@ -4,6 +4,7 @@
 use indexmap::IndexMap;
 use neon::types::extract::Json;
 use neon::types::extract::{Array, Boxed, Buffer};
+use neon::{handle::Handle, types::JsFunction};
 use neon_ts_rs::TsJsonExt as _;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -676,6 +677,27 @@ impl ErrorLike {
 fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
+
+// The `undefined` here is the callback's return, not the parameter's, so the
+// parameter is required...
+#[neon::export]
+fn ts_callback_maybe_number(
+    #[neon(ts_type = "() => number | undefined")] _cb: Handle<JsFunction>,
+) -> bool {
+    true
+}
+
+// ...while here the parameter itself may be `undefined`, so it's optional.
+#[neon::export]
+fn ts_optional_callback(
+    #[neon(ts_type = "(() => number) | undefined")] cb: Option<Handle<JsFunction>>,
+) -> bool {
+    cb.is_some()
+}
+
+// An explicit return override is declared exactly as written.
+#[neon::export(ts_returns = "undefined")]
+fn ts_always_undefined() {}
 
 // A promise adopts a returned promise's eventual value, so these resolve to
 // whatever the argument resolves to.

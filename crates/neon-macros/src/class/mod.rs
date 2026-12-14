@@ -1639,13 +1639,14 @@ fn generate_ts_class_metadata(
                 })
                 .collect();
 
-            let (ret_type_tok, ret_collect_tok) = match (&meta.ts_returns, &f.sig.output) {
-                (Some(override_ty), _) => literal(override_ty),
-                (None, syn::ReturnType::Default) => unit_return(meta.json),
-                (None, syn::ReturnType::Type(_, ty)) => {
-                    member_type(ty, class_ident, meta.json, Position::Return)
-                }
-            };
+            let (ret_type_tok, ret_collect_tok) =
+                match (&meta.ts_returns, &f.sig.output) {
+                    (Some(override_ty), _) => literal(override_ty),
+                    (None, syn::ReturnType::Default) => unit_return(meta.json),
+                    (None, syn::ReturnType::Type(_, ty)) => crate::ts::inferred_return(
+                        member_type(ty, class_ident, meta.json, Position::Return),
+                    ),
+                };
 
             quote::quote!(
                 neon::macro_internal::MethodMeta {

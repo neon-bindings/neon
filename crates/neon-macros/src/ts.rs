@@ -38,9 +38,27 @@ pub(crate) fn literal(ts: &str) -> TsTokens {
 /// Tokens for a function or method with no declared return type.
 ///
 /// The JSON path serializes the implicit `()` to `null`; the bare path
-/// produces `undefined` (rendered as `void`).
+/// produces `undefined`, declared as `void`.
 pub(crate) fn unit_return(json: bool) -> TsTokens {
-    literal(if json { "null" } else { "undefined" })
+    literal(if json { "null" } else { "void" })
+}
+
+/// Tokens for an inferred return type: as `tokens`, but a return of exactly
+/// `undefined` (a bare `()`, or `NeonResult<()>`) is declared `void`, the usual
+/// way to say a function returns nothing. (An explicit `ts_returns` override
+/// isn't passed through this, so it stays exactly as written.)
+pub(crate) fn inferred_return((ts_type, ts_collect): TsTokens) -> TsTokens {
+    (
+        quote::quote!(|| {
+            let __ret: std::borrow::Cow<'static, str> = (#ts_type)();
+            if __ret == "undefined" {
+                std::borrow::Cow::Borrowed("void")
+            } else {
+                __ret
+            }
+        }),
+        ts_collect,
+    )
 }
 
 /// Tokens describing the type `ty` at a boundary position.

@@ -960,6 +960,26 @@ describe("TypeScript declaration generation", () => {
     assert.deepStrictEqual(addon.tsJsonDate({ iso: "x" }), { iso: "x" });
   });
 
+  it("doesn't mistake a callback's undefined return for an optional parameter", () => {
+    for (const expected of [
+      "export declare function tsCallbackMaybeNumber(_cb: () => number | undefined): boolean;",
+      "export declare function tsOptionalCallback(cb?: (() => number)): boolean;",
+      "export declare function tsAlwaysUndefined(): undefined;",
+    ]) {
+      assert.ok(
+        declarations.includes(expected),
+        `Expected ${expected}, got:\n${declarations}`
+      );
+    }
+    assert.strictEqual(
+      addon.tsCallbackMaybeNumber(() => undefined),
+      true
+    );
+    assert.throws(() => addon.tsCallbackMaybeNumber(), TypeError);
+    assert.strictEqual(addon.tsOptionalCallback(), false);
+    assert.strictEqual(addon.tsAlwaysUndefined(), undefined);
+  });
+
   it("declares an async result as the value its promise adopts", async () => {
     assert.ok(
       declarations.includes(
@@ -1262,6 +1282,25 @@ describe("TypeScript declaration generation", () => {
     assert.ok(
       ctorErrors && ctorErrors.includes("TS2673"),
       `Expected PrivateCtor's constructor to be private (TS2673), got:\n${ctorErrors}`
+    );
+    assert.strictEqual(
+      tsc({
+        "callbacks.ts": [
+          'import { tsCallbackMaybeNumber, tsOptionalCallback, tsAlwaysUndefined } from "./index";',
+          "tsCallbackMaybeNumber(() => undefined);",
+          "tsOptionalCallback();",
+          "const missing: undefined = tsAlwaysUndefined();",
+        ].join("\n"),
+      }),
+      null
+    );
+    const requiredCallback = tsc({
+      "callback-required.ts":
+        'import { tsCallbackMaybeNumber } from "./index";\ntsCallbackMaybeNumber();',
+    });
+    assert.ok(
+      requiredCallback && requiredCallback.includes("TS2554"),
+      `Expected the callback to be required (TS2554), got:\n${requiredCallback}`
     );
     // A promise's fulfillment value isn't a promise again.
     const adoptErrors = tsc({

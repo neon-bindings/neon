@@ -882,13 +882,11 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                 let this = func.this.as_ref().map(|this| (this.ts_type)());
                 let params = render_params(this.as_deref(), func.params);
 
-                // Normalize unit returns to `void` first, then wrap in Promise
-                // so async unit returns become `Promise<void>`, not
-                // `Promise<undefined>`.
+                // (A unit return is already `void`, so an async one is
+                // `Promise<void>`; see the macro's `inferred_return`.)
                 let ret = (func.ret_type)();
-                let ret = if ret == "undefined" { "void" } else { &ret };
                 let ret = if func.is_async {
-                    promise_of(ret, &thenable_classes)
+                    promise_of(&ret, &thenable_classes)
                 } else {
                     ret.to_string()
                 };
@@ -995,13 +993,9 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                     // A method unwraps its instance from `this`, so it always
                     // fails when called without one (`const f = point.x; f()`).
                     let params = render_params(Some(class.decl_name), method.params);
-                    // Normalize unit returns to `void` before wrapping in
-                    // Promise (async unit → `Promise<void>`, not
-                    // `Promise<undefined>`).
                     let ret = (method.ret_type)();
-                    let ret = if ret == "undefined" { "void" } else { &ret };
                     let ret_str = if method.is_async {
-                        promise_of(ret, &thenable_classes)
+                        promise_of(&ret, &thenable_classes)
                     } else {
                         ret.to_string()
                     };
@@ -1489,6 +1483,11 @@ fn without_undefined(ty: &str) -> Option<String> {
 /// The top-level members of a union type, so `Array<A | B> | undefined` is
 /// `["Array<A | B>", "undefined"]`. Brackets and string literals are skipped
 /// over, and the `>` of a function type's `=>` doesn't close a bracket.
+///
+/// A top-level `=>` or `?` means the whole type is a single function type
+/// (`() => A | B` returns `A | B`) or conditional type (`T extends U ? A : B |
+/// C`): TypeScript requires a function type in a union to be parenthesized, and
+/// `?` appears outside brackets only in a conditional type.
 fn union_members(ty: &str) -> Vec<&str> {
     let mut members = Vec::new();
     let mut depth = 0usize;
@@ -1505,7 +1504,9 @@ fn union_members(ty: &str) -> Vec<&str> {
             None => match c {
                 '"' | '\'' | '`' => quote = Some(c),
                 '(' | '[' | '{' | '<' => depth += 1,
+                '>' if prev == '=' && depth == 0 => return vec![ty.trim()],
                 '>' if prev == '=' => {}
+                '?' if depth == 0 => return vec![ty.trim()],
                 ')' | ']' | '}' | '>' => depth = depth.saturating_sub(1),
                 '|' if depth == 0 => {
                     members.push(ty[start..i].trim());
@@ -1832,6 +1833,32 @@ mod tests {
         assert!(message.starts_with("Neon can't generate TypeScript declarations"));
         assert_eq!(message.matches("\n  - ").count(), 3, "{message}");
         assert!(message.contains("#[ts(rename"), "{message}");
+    }
+
+    #[test]
+    fn union_members_keep_function_and_conditional_types_whole() {
+        assert_eq!(
+            union_members("() => number | undefined"),
+            ["() => number | undefined"]
+        );
+        assert_eq!(
+            union_members("new (x: A | B) => C | undefined"),
+            ["new (x: A | B) => C | undefined"]
+        );
+        assert_eq!(
+            union_members("T extends string ? A : B | undefined"),
+            ["T extends string ? A : B | undefined"]
+        );
+        assert_eq!(without_undefined("() => number | undefined"), None);
+        assert_eq!(
+            without_undefined("(() => number) | undefined").as_deref(),
+            Some("(() => number)")
+        );
+        // Optional members inside brackets don't count.
+        assert_eq!(
+            union_members("{ a?: number } | undefined"),
+            ["{ a?: number }", "undefined"]
+        );
     }
 
     #[test]

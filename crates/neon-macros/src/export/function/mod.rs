@@ -467,7 +467,7 @@ fn generate_ts_metadata(
     has_context: bool,
     has_this: bool,
 ) -> proc_macro2::TokenStream {
-    use crate::ts::{boundary, literal, unit_return, Position};
+    use crate::ts::{boundary, inferred_return, literal, unit_return, Position};
 
     if meta.ts_skip {
         return proc_macro2::TokenStream::new();
@@ -542,7 +542,9 @@ fn generate_ts_metadata(
     let (ret_type_expr, ret_collect_expr) = match (&meta.ts_returns, &sig.output) {
         (Some(override_ty), _) => literal(override_ty),
         (None, syn::ReturnType::Default) => unit_return(meta.json),
-        (None, syn::ReturnType::Type(_, ty)) => boundary(ty, meta.json, Position::Return),
+        (None, syn::ReturnType::Type(_, ty)) => {
+            inferred_return(boundary(ty, meta.json, Position::Return))
+        }
     };
 
     quote::quote!({
