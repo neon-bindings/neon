@@ -53,10 +53,13 @@ default = ["napi-8"]
 # Enable extracting values by serializing to JSON
 serde = ["dep:serde", "dep:serde_json"]
 
-# Enable TypeScript type declaration generation. The TypeScript traits and
-# generate() are always available; `neon-macros/typescript` makes the export
-# and class macros emit type metadata (without it they emit none, so there is
-# no code-size cost when this is off). JSON exports additionally need `serde`.
+# Enable TypeScript type declaration generation: the `neon::typescript` module
+# (its traits and `generate()`) and its dependencies, and, through
+# `neon-macros/typescript`, type metadata from the export and class macros.
+# Without it, none of these exist, so there's no cost. The macros' metadata is
+# also kept or discarded by this copy of neon (see
+# `macro_internal::typescript_metadata!`), since another neon in the same build
+# may enable the macros' feature. JSON exports additionally need `serde`.
 typescript = ["neon-macros/typescript", "dep:neon-typescript", "dep:unicode-ident"]
 
 # Enable the creation of external binary buffers. This is disabled by default

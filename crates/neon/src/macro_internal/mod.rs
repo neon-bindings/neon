@@ -35,6 +35,32 @@ pub static MAIN: [for<'cx> fn(ModuleContext<'cx>) -> NeonResult<()>];
 #[linkme::distributed_slice]
 pub static TYPE_METADATA: [ExportMeta];
 
+// ——— TypeScript metadata gate ———
+//
+// `neon-macros` is a proc-macro, built once for the host, so its `typescript`
+// feature can be on (another `neon` in the build, such as a build dependency,
+// enabled it) while the copy of `neon` a crate compiles against has it off,
+// and so lacks the probes the metadata refers to. The macros wrap their
+// TypeScript items in this macro, which keeps or discards them according to
+// how this copy of `neon` was compiled.
+
+#[cfg(feature = "typescript")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __neon_typescript_metadata {
+    ($($tokens:tt)*) => { $($tokens)* };
+}
+
+#[cfg(not(feature = "typescript"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __neon_typescript_metadata {
+    ($($tokens:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub use crate::__neon_typescript_metadata as typescript_metadata;
+
 // ——— TypeScript probes ———
 //
 // The macros resolve each argument and return type through one of three

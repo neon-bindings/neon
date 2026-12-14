@@ -1498,7 +1498,7 @@ pub(crate) fn class_with_options(
     // TypeScript-related cost. `cfg!` is resolved at neon-macros compile time;
     // Cargo unifies the feature across the build graph.
     let ts_metadata = if cfg!(feature = "typescript") {
-        generate_ts_class_metadata(
+        let metadata = generate_ts_class_metadata(
             &class_ident,
             &class_name,
             export_name.as_deref(),
@@ -1508,7 +1508,9 @@ pub(crate) fn class_with_options(
             &method_metas,
             &consts,
             ts_skip,
-        )
+        );
+        // Kept only if the `neon` being compiled against has the feature too.
+        quote::quote!(neon::macro_internal::typescript_metadata! { #metadata })
     } else {
         proc_macro2::TokenStream::new()
     };

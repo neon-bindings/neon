@@ -155,13 +155,15 @@ pub(super) fn export(meta: meta::Meta, input: syn::ItemFn) -> proc_macro::TokenS
     // cost. `cfg!` is evaluated when neon-macros is compiled; Cargo unifies the
     // feature across the build graph.
     let ts_meta = if cfg!(feature = "typescript") {
-        generate_ts_metadata(
+        let metadata = generate_ts_metadata(
             &meta,
             &sig,
             &export_name_str,
             context_arg.is_some(),
             has_this,
-        )
+        );
+        // Kept only if the `neon` being compiled against has the feature too.
+        quote::quote!(neon::macro_internal::typescript_metadata! { #metadata })
     } else {
         proc_macro2::TokenStream::new()
     };

@@ -1,0 +1,23 @@
+# A crate that compiles against `neon` without the `typescript` feature while
+# another copy of `neon` in its build (here, a build dependency) has it on.
+# `neon-macros` is built once for the host, with the feature on, so its
+# TypeScript metadata must still be discarded for this crate's `neon`.
+#
+# It has its own workspace, because the main workspace would unify the
+# features away. CI runs `cargo check` on it.
+[package]
+name = "neon-mixed-features"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+neon = { path = "../../crates/neon" }
+
+[build-dependencies]
+neon = { path = "../../crates/neon", features = ["typescript"] }
+
+[workspace]

@@ -51,3 +51,5 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Rust Clippy
         run: cargo neon-clippy
+      - name: Mixed TypeScript features
+        run: cargo check --manifest-path test/mixed-features/Cargo.toml

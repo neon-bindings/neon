@@ -75,7 +75,7 @@ pub(super) fn export(
             span = proc_macro2::Span::call_site()
         );
         let (ts_type, ts_collect) = crate::ts::global(ty, meta.json);
-        quote::quote!({
+        let metadata = quote::quote!({
             #[neon::macro_internal::linkme::distributed_slice(neon::macro_internal::TYPE_METADATA)]
             #[linkme(crate = neon::macro_internal::linkme)]
             static #meta_name: neon::macro_internal::ExportMeta =
@@ -84,7 +84,9 @@ pub(super) fn export(
                     ts_type: #ts_type,
                     ts_collect: #ts_collect,
                 });
-        })
+        });
+        // Kept only if the `neon` being compiled against has the feature too.
+        quote::quote!(neon::macro_internal::typescript_metadata! { #metadata })
     } else {
         proc_macro2::TokenStream::new()
     };
