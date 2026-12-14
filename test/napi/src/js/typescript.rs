@@ -677,6 +677,39 @@ fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
 
+// A class that also has a JSON shape. In a `json` method, a reference
+// argument still borrows a class instance; only value arguments are JSON.
+#[derive(Clone, Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[ts(rename = "WireTally")]
+pub struct Tally {
+    pub count: f64,
+}
+
+#[neon::export(class)]
+impl Tally {
+    pub fn new(count: f64) -> Self {
+        Self { count }
+    }
+
+    #[neon(json)]
+    pub fn combine(&self, other: &Tally, extra: Vec<f64>) -> f64 {
+        self.count + other.count + extra.iter().sum::<f64>()
+    }
+
+    #[neon(json)]
+    pub fn absorb(&self, other: &mut Tally) -> f64 {
+        other.count += self.count;
+        other.count
+    }
+
+    #[neon(json)]
+    pub fn snapshot(&self, wire: Tally) -> Tally {
+        Tally {
+            count: self.count + wire.count,
+        }
+    }
+}
+
 // Static properties named like built-in function properties. They replace
 // `name` and `length` at runtime, and TypeScript accepts them in a
 // `declare class` (TS2699 applies only to non-ambient classes).

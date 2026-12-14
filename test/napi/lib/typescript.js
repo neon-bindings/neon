@@ -952,6 +952,25 @@ describe("TypeScript declaration generation", () => {
     assert.deepStrictEqual(addon.tsJsonDate({ iso: "x" }), { iso: "x" });
   });
 
+  it("declares borrowed arguments of json methods as class instances", () => {
+    for (const expected of [
+      "  combine(other: Tally, extra: number[]): number;",
+      "  absorb(other: Tally): number;",
+      "  snapshot(wire: WireTally): WireTally;",
+    ]) {
+      assert.ok(
+        declarations.includes(expected),
+        `Expected ${expected}, got:\n${declarations}`
+      );
+    }
+    const a = new addon.Tally(1);
+    const b = new addon.Tally(2);
+    assert.strictEqual(a.combine(b, [3]), 6);
+    assert.throws(() => a.combine({ count: 2 }, []), TypeError);
+    assert.strictEqual(a.absorb(b), 3);
+    assert.deepStrictEqual(a.snapshot({ count: 4 }), { count: 5 });
+  });
+
   it("declares static properties named like built-in function properties", () => {
     assert.ok(
       declarations.includes("  static readonly name: number;") &&
@@ -1169,7 +1188,7 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(
       tsc({
         "ok.ts": [
-          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides, tsDateMillis, tsJsonDate, tsEchoBuffer, StaticNames } from "./index";',
+          'import { createPointFromRust, PublicName, tsOptionalArg, tsJsonOptionalArg, ParamOverrides, tsDateMillis, tsJsonDate, tsEchoBuffer, StaticNames, Tally } from "./index";',
           "const p = createPointFromRust(1, 2);",
           "const n: number = p.x();",
           "const c: PublicName = new PublicName();",
@@ -1183,6 +1202,8 @@ describe("TypeScript declaration generation", () => {
           // Static properties that replace a function's `name` and `length`.
           "const sn: 7 extends typeof StaticNames.name ? true : never = true;",
           "const sl: number = StaticNames.length;",
+          // A json method's borrowed argument is a class instance.
+          "const tally: number = new Tally(1).combine(new Tally(2), [3]);",
           // Likewise the global `ArrayBufferView`.
           "tsEchoBuffer(new Uint8Array(1));",
           "const o: ParamOverrides = new ParamOverrides();",

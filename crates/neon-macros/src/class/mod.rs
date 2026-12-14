@@ -1627,7 +1627,14 @@ fn generate_ts_class_metadata(
                 .skip(skip)
                 .enumerate()
                 .filter_map(|(i, arg)| match arg {
-                    syn::FnArg::Typed(pat_type) => Some(param_entry(i, pat_type, meta.json)),
+                    // A reference argument borrows a class instance
+                    // (`TryFromJsRef`), even in a `json` method; only value
+                    // arguments are deserialized from JSON.
+                    syn::FnArg::Typed(pat_type) => {
+                        let json = meta.json
+                            && matches!(ParamKind::from_type(&pat_type.ty), ParamKind::Value);
+                        Some(param_entry(i, pat_type, json))
+                    }
                     _ => None,
                 })
                 .collect();
