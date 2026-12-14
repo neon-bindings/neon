@@ -74,7 +74,7 @@ fn generate_method_wrapper(
     let internal_name = &sig.ident;
     let external_name_string = match &meta.name {
         Some(name) => name.value(),
-        None => crate::name::to_camel_case(&internal_name.to_string()),
+        None => crate::name::to_camel_case(&syn::ext::IdentExt::unraw(internal_name).to_string()),
     };
     let external_name_str = &external_name_string[..];
     let is_mut = is_receiver_mutable(sig);
@@ -990,14 +990,9 @@ pub(crate) fn class_with_options(
             let mut params = Vec::new();
             for (i, arg) in sig.inputs.iter().enumerate() {
                 match arg {
-                    syn::FnArg::Typed(pat_type) => {
-                        params.push(match pat_type.pat.as_ref() {
-                            syn::Pat::Ident(ident) => ident.ident.to_string(),
-                            // Rust identifiers can't begin with '$' so this can't conflict
-                            // with any user-provided identifiers.
-                            _ => format!("$arg{}", i),
-                        });
-                    }
+                    // A synthetic name, not the Rust one: a Rust identifier isn't
+                    // always a JavaScript one (`r#type`).
+                    syn::FnArg::Typed(_) => params.push(format!("$arg{i}")),
                     syn::FnArg::Receiver(_) => {
                         return syn::Error::new_spanned(
                             arg,
@@ -1040,9 +1035,12 @@ pub(crate) fn class_with_options(
     let mut method_metas = Vec::new();
     let mut method_js_names = std::collections::HashMap::new();
 
-    for f in &fns {
+    for (method_index, f) in fns.iter().enumerate() {
         let fn_name = f.sig.ident.to_string();
-        method_names.push_str(&format!(", {fn_name}Method"));
+        // A synthetic binding, not one derived from the Rust name (`r#type`
+        // isn't a JavaScript identifier).
+        let method_binding = format!("$method{method_index}");
+        method_names.push_str(&format!(", {method_binding}"));
         // syn::parse_macro_input!(attr with parser);
         let mut parsed = meta::Meta::default();
 
@@ -1073,7 +1071,9 @@ pub(crate) fn class_with_options(
         }
         let js_name = match parsed.name.clone() {
             Some(name) => name.value(),
-            None => crate::name::to_camel_case(&fn_name),
+            None => {
+                crate::name::to_camel_case(&syn::ext::IdentExt::unraw(&f.sig.ident).to_string())
+            }
         };
 
         // A method name can be any string (it's quoted below), but a few would
@@ -1105,7 +1105,7 @@ pub(crate) fn class_with_options(
         }
 
         prototype_patches.push_str(&format!(
-            "\n    prototype[{}] = {fn_name}Method;",
+            "\n  $prototype[{}] = {method_binding};",
             crate::name::js_string_literal(&js_name)
         ));
         method_metas.push(parsed);
@@ -1118,9 +1118,13 @@ pub(crate) fn class_with_options(
     let mut property_wrappers = Vec::new();
     let mut used_js_names = std::collections::HashSet::with_capacity(consts.len()); // Pre-allocate
 
-    for const_item in &consts {
+    for (property_index, const_item) in consts.iter().enumerate() {
         let const_name = &const_item.ident;
-        let property_id = quote::format_ident!("__{const_name}Property");
+        let property_id = quote::format_ident!(
+            "__{}Property",
+            const_name,
+            span = proc_macro2::Span::call_site()
+        );
 
         // Parse property attributes
         let mut property_meta = meta::PropertyMeta::default();
@@ -1159,7 +1163,7 @@ pub(crate) fn class_with_options(
                 }
                 name_value
             }
-            None => const_name.to_string(),
+            None => syn::ext::IdentExt::unraw(const_name).to_string(),
         };
 
         // A class's own `prototype` can't be redefined, so this would throw
@@ -1191,11 +1195,14 @@ pub(crate) fn class_with_options(
         }
 
         // Add to parameter list for JavaScript function
-        property_names.push(property_id.to_string());
+        // A synthetic binding for the getter, as for methods.
+        let property_binding = format!("$property{property_index}");
+        property_names.push(property_binding.clone());
 
         // Add property assignment in JavaScript (immutable const properties)
         property_assignments.push(format!(
-            "\n    Object.defineProperty({class_name}, '{js_property_name}', {{ value: {property_id}(), enumerable: true }});"
+            "\n  Object.defineProperty($external, {}, {{ value: {property_binding}(), enumerable: true }});",
+            crate::name::js_string_literal(&js_property_name)
         ));
 
         // Create property getter function with JSON support
@@ -1231,44 +1238,35 @@ pub(crate) fn class_with_options(
 
     let property_assignments = property_assignments.join("");
 
+    // The class name is the only name that comes from the user. It's bound by
+    // a class expression and a function expression, so it's in scope only
+    // inside them, where the only other name referenced is the `wrap`
+    // function's, which is chosen not to be the class name. Every other
+    // binding is synthetic (`$method0`, `$arg0`, ...).
+    let mut wrap = String::from("$wrap");
+    while wrap == class_name {
+        wrap.push('$');
+    }
+
     let script = format!(
         r#"
-(function makeClass(wrap{method_names}{property_params}) {{
-  // Create the class exposed directly to JavaScript.
-  //
-  // The variables listed in method_names all come from
-  // Rust identifiers, so they cannot start with '$'.
-  function $makeExternal() {{
-    class {class_name} {{
-      constructor({ctor_param_list}) {{
-        wrap.call(this, this{ctor_arg_list});
-      }}
+(function makeClass({wrap}{method_names}{property_params}) {{
+  // The class exposed directly to JavaScript.
+  const $external = class {class_name} {{
+    constructor({ctor_param_list}) {{
+      {wrap}.call(this, this{ctor_arg_list});
     }}
-    const prototype = {class_name}.prototype;{prototype_patches}
+  }};
+  const $prototype = $external.prototype;{prototype_patches}
 
-    // Add static class properties{property_assignments}
+  // Static class properties{property_assignments}
 
-    return {class_name};
-  }}
-
-  // Create the constructor used by Neon internally to construct
-  // instances from a pre-existing Rust struct. Calling this
-  // constructor directly will not create a valid instance.
-  // Neon must wrap the resulting object with the Rust struct
-  // before it can be handed back to JavaScript to be used.
-  //
-  // The variables listed in method_names all come from
-  // Rust identifiers, so they cannot start with '$'.
-  function $makeInternal(prototype) {{
-    function {class_name}() {{ }}
-    {class_name}.prototype = prototype;
-    return {class_name};
-  }}
-
-  // The variables listed in method_names all come from
-  // Rust identifiers, so they cannot start with '$'.
-  const $external = $makeExternal();
-  const $internal = $makeInternal($external.prototype);
+  // The constructor Neon uses internally to construct instances from a
+  // pre-existing Rust struct. Calling it directly doesn't create a valid
+  // instance: Neon must wrap the resulting object with the Rust struct before
+  // it's handed back to JavaScript.
+  const $internal = function {class_name}() {{ }};
+  $internal.prototype = $prototype;
 
   return {{
     external: $external,
@@ -1544,7 +1542,11 @@ fn generate_ts_class_metadata(
 ) -> TokenStream {
     use crate::ts::{literal, unit_return, Position};
 
-    let meta_name = quote::format_ident!("__NEON_TS_CLASS_META__{class_ident}");
+    let meta_name = quote::format_ident!(
+        "__NEON_TS_CLASS_META__{}",
+        class_ident,
+        span = proc_macro2::Span::call_site()
+    );
 
     // A parameter entry: a per-param `#[neon(ts_type = "...")]` override wins;
     // otherwise describe the boundary type (with `Self` resolved).
@@ -1597,7 +1599,7 @@ fn generate_ts_class_metadata(
             let fn_name = &f.sig.ident;
             let js_name = match &meta.name {
                 Some(name) => name.value(),
-                None => crate::name::to_camel_case(&fn_name.to_string()),
+                None => crate::name::to_camel_case(&syn::ext::IdentExt::unraw(fn_name).to_string()),
             };
 
             // `ts_returns` is the declared return type exactly as written, so it
@@ -1686,7 +1688,7 @@ fn generate_ts_class_metadata(
 
             let js_name = match &prop_meta.name {
                 Some(name) => name.value(),
-                None => const_name.to_string(),
+                None => syn::ext::IdentExt::unraw(const_name).to_string(),
             };
 
             // A static property's value is converted to JS like an exported

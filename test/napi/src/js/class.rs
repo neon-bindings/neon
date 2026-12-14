@@ -632,3 +632,63 @@ impl PrivateMarker {
 fn make_private_marker(label: String) -> PrivateMarker {
     PrivateMarker { label }
 }
+
+// Names that would collide with, or aren't valid as, bindings in the class's
+// generated JavaScript: a class named `prototype`, a class named like the
+// internal `wrap` binding, and raw identifiers for an argument and a method.
+#[derive(Clone)]
+pub struct PrototypeNamed;
+
+#[neon::export(class(name = "prototype"), name = "PrototypeNamed")]
+impl PrototypeNamed {
+    pub fn new() -> Self {
+        PrototypeNamed
+    }
+
+    pub fn ok(&self) -> bool {
+        true
+    }
+}
+
+#[derive(Clone)]
+pub struct WrapNamed;
+
+#[neon::export(class(name = "$wrap"), name = "WrapNamed")]
+impl WrapNamed {
+    pub fn new() -> Self {
+        WrapNamed
+    }
+
+    pub fn ok(&self) -> bool {
+        true
+    }
+}
+
+#[derive(Clone)]
+pub struct RawIdents {
+    kind: String,
+}
+
+#[neon::export(class)]
+impl RawIdents {
+    pub fn new(r#type: String) -> Self {
+        RawIdents { kind: r#type }
+    }
+
+    #[neon(name = "do")]
+    pub fn r#type(&self) -> String {
+        self.kind.clone()
+    }
+
+    pub fn r#loop(&self) -> String {
+        self.kind.repeat(2)
+    }
+}
+
+#[neon::export]
+fn r#match() -> &'static str {
+    "match"
+}
+
+#[neon::export]
+const r#CONST: u32 = 9;

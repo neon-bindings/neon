@@ -742,6 +742,34 @@ describe("classes", function () {
   });
 });
 
+describe("names in the generated class JavaScript", function () {
+  it("allows a class named prototype", () => {
+    const instance = new addon.PrototypeNamed();
+    assert.strictEqual(addon.PrototypeNamed.name, "prototype");
+    assert.ok(instance instanceof addon.PrototypeNamed);
+    assert.strictEqual(instance.ok(), true);
+  });
+
+  it("allows a class named like an internal binding", () => {
+    const instance = new addon.WrapNamed();
+    assert.strictEqual(addon.WrapNamed.name, "$wrap");
+    assert.strictEqual(instance.ok(), true);
+  });
+
+  it("allows raw identifiers for constructor arguments and methods", () => {
+    const instance = new addon.RawIdents("x");
+    assert.strictEqual(instance.do(), "x");
+    assert.strictEqual(instance.loop(), "xx");
+    assert.strictEqual(addon.RawIdents.length, 1);
+  });
+
+  it("exports raw identifiers under their unprefixed names", () => {
+    assert.strictEqual(addon.match(), "match");
+    assert.strictEqual(addon.CONST, 9);
+    assert.ok(!("r#match" in addon) && !("r#CONST" in addon));
+  });
+});
+
 describe("constructor features", function () {
   const {
     FallibleCounter,

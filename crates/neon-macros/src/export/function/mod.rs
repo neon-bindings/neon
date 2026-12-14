@@ -101,7 +101,11 @@ pub(super) fn export(meta: meta::Meta, input: syn::ItemFn) -> proc_macro::TokenS
     };
 
     // Generate the wrapper function
-    let wrapper_name = quote::format_ident!("__NEON_EXPORT_WRAPPER__{name}");
+    let wrapper_name = quote::format_ident!(
+        "__NEON_EXPORT_WRAPPER__{}",
+        name,
+        span = proc_macro2::Span::call_site()
+    );
     let wrapper_fn = quote::quote!(
         #[doc(hidden)]
         fn #wrapper_name(mut cx: neon::context::FunctionContext) -> neon::result::JsResult<neon::types::JsValue> {
@@ -112,7 +116,7 @@ pub(super) fn export(meta: meta::Meta, input: syn::ItemFn) -> proc_macro::TokenS
     // Compute the export name string (used by the create function and TS metadata)
     let export_name_str = match &meta.name {
         Some(lit) => lit.value(),
-        None => crate::name::to_camel_case(&name.to_string()),
+        None => crate::name::to_camel_case(&syn::ext::IdentExt::unraw(name).to_string()),
     };
     if let Some(error) = crate::name::export_name_error(&export_name_str) {
         let span = meta.name.as_ref().map_or(name.span(), |lit| lit.span());
@@ -122,7 +126,11 @@ pub(super) fn export(meta: meta::Meta, input: syn::ItemFn) -> proc_macro::TokenS
 
     // Generate the function that is registered to create the function on addon initialization.
     // Braces are included to prevent names from polluting user code.
-    let create_name = quote::format_ident!("__NEON_EXPORT_CREATE__{name}");
+    let create_name = quote::format_ident!(
+        "__NEON_EXPORT_CREATE__{}",
+        name,
+        span = proc_macro2::Span::call_site()
+    );
     let create_fn = quote::quote!({
         #[doc(hidden)]
         #[neon::macro_internal::linkme::distributed_slice(neon::macro_internal::EXPORTS)]
@@ -541,7 +549,11 @@ fn generate_ts_metadata(
     // wrapped in `Promise<…>` again for an async export.
     let is_async =
         meta.ts_returns.is_none() && matches!(meta.kind, Kind::Task | Kind::AsyncFn | Kind::Async);
-    let meta_name = quote::format_ident!("__NEON_TS_META__{fn_name}");
+    let meta_name = quote::format_ident!(
+        "__NEON_TS_META__{}",
+        fn_name,
+        span = proc_macro2::Span::call_site()
+    );
 
     let (ret_type_expr, ret_collect_expr) = match (&meta.ts_returns, &sig.output) {
         (Some(override_ty), _) => literal(override_ty),

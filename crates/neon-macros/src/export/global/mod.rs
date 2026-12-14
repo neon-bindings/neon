@@ -8,12 +8,16 @@ pub(super) fn export(
     expr: Box<syn::Expr>,
 ) -> Box<syn::Expr> {
     // Name for the registered create function
-    let create_name = quote::format_ident!("__NEON_EXPORT_CREATE__{name}");
+    let create_name = quote::format_ident!(
+        "__NEON_EXPORT_CREATE__{}",
+        name,
+        span = proc_macro2::Span::call_site()
+    );
 
-    let export_name_value = meta
-        .name
-        .as_ref()
-        .map_or_else(|| name.to_string(), syn::LitStr::value);
+    let export_name_value = meta.name.as_ref().map_or_else(
+        || syn::ext::IdentExt::unraw(name).to_string(),
+        syn::LitStr::value,
+    );
     if let Some(error) = crate::name::export_name_error(&export_name_value) {
         let span = meta.name.as_ref().map_or(name.span(), |lit| lit.span());
         let error = syn::Error::new(span, error).into_compile_error();
@@ -25,7 +29,10 @@ pub(super) fn export(
         .name
         .as_ref()
         .map(|name| quote::quote!(#name))
-        .unwrap_or_else(|| quote::quote!(stringify!(#name)));
+        .unwrap_or_else(|| {
+            let name = syn::ext::IdentExt::unraw(name).to_string();
+            quote::quote!(#name)
+        });
 
     // If `json` is enabled, wrap the value in `Json` before `TryIntoJs` is called
     let value = if meta.json {
@@ -61,12 +68,12 @@ pub(super) fn export(
     // TypeScript metadata, emitted only with the `typescript` feature (see the
     // function macro).
     let ts_meta = if cfg!(feature = "typescript") {
-        let export_name_str = meta
-            .name
-            .as_ref()
-            .map(|name| name.value())
-            .unwrap_or_else(|| name.to_string());
-        let meta_name = quote::format_ident!("__NEON_TS_GLOBAL_META__{name}");
+        let export_name_str = &export_name_value;
+        let meta_name = quote::format_ident!(
+            "__NEON_TS_GLOBAL_META__{}",
+            name,
+            span = proc_macro2::Span::call_site()
+        );
         let (ts_type, ts_collect) = crate::ts::global(ty, meta.json);
         quote::quote!({
             #[neon::macro_internal::linkme::distributed_slice(neon::macro_internal::TYPE_METADATA)]

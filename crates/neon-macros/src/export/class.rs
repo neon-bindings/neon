@@ -11,7 +11,7 @@ pub(super) fn export(meta: meta::Meta, input: syn::ItemImpl) -> proc_macro::Toke
         Err(err) => return err.into_compile_error().into(),
     };
 
-    let rust_class_name = class_ident.to_string();
+    let rust_class_name = syn::ext::IdentExt::unraw(&class_ident).to_string();
 
     // Determine the JavaScript class name and export name based on the parsed metadata
     // CASE 1: #[export(class, name = "X")] -> both class and export use "X"
