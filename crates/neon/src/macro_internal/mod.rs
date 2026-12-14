@@ -93,6 +93,8 @@ pub struct ParamMeta {
 pub struct FunctionMeta {
     /// The JavaScript export name.
     pub name: &'static str,
+    /// The receiver, if the function extracts one from JavaScript's `this`.
+    pub this: Option<ParamMeta>,
     /// Parameter metadata.
     pub params: &'static [ParamMeta],
     /// Returns the TypeScript type expression for the return type.

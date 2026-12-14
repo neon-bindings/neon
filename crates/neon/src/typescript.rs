@@ -857,13 +857,16 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
         match meta {
             ExportMeta::Function(func) => {
                 // Collect type declarations from params and return type
-                for param in func.params.iter() {
+                for param in func.this.iter().chain(func.params) {
                     (param.ts_collect)(&mut decls);
                 }
                 (func.ret_collect)(&mut decls);
 
-                // Build function signature
-                let params = render_params(func.params);
+                // Build function signature. A function that extracts a
+                // receiver declares it as TypeScript's `this` parameter, so
+                // calling it without one (`addon.f()`) doesn't type-check.
+                let this = func.this.as_ref().map(|this| (this.ts_type)());
+                let params = render_params(this.as_deref(), func.params);
 
                 // Normalize unit returns to `void` first, then wrap in Promise
                 // so async unit returns become `Promise<void>`, not
@@ -959,7 +962,7 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
                 if class.private_constructor {
                     s.push_str("  private constructor();\n");
                 } else if let Some(ctor) = &class.constructor {
-                    let params = render_params(ctor.params);
+                    let params = render_params(None, ctor.params);
                     s.push_str(&format!("  constructor({params});\n"));
                 }
 
@@ -975,7 +978,9 @@ fn render<'a>(metas: impl IntoIterator<Item = &'a ExportMeta>) -> Result<String,
 
                 // Methods
                 for method in class.methods.iter() {
-                    let params = render_params(method.params);
+                    // A method unwraps its instance from `this`, so it always
+                    // fails when called without one (`const f = point.x; f()`).
+                    let params = render_params(Some(class.decl_name), method.params);
                     // Normalize unit returns to `void` before wrapping in
                     // Promise (async unit → `Promise<void>`, not
                     // `Promise<undefined>`).
@@ -1396,7 +1401,8 @@ fn param_name(name: &str, index: usize) -> String {
 /// reaches Neon as `undefined`: N-API fills missing arguments with it. Only a
 /// trailing run, because TypeScript doesn't allow a required parameter after
 /// an optional one.
-fn render_params(params: &[crate::macro_internal::ParamMeta]) -> String {
+/// A parameter list: the `this` parameter, if any, then the positional ones.
+fn render_params(this: Option<&str>, params: &[crate::macro_internal::ParamMeta]) -> String {
     let types: Vec<Cow<'static, str>> = params.iter().map(|p| (p.ts_type)()).collect();
     let optional_from = types
         .iter()
@@ -1407,11 +1413,9 @@ fn render_params(params: &[crate::macro_internal::ParamMeta]) -> String {
     // duplicate parameter name makes the whole file invalid.
     let mut used = std::collections::HashSet::new();
 
-    params
-        .iter()
-        .zip(&types)
-        .enumerate()
-        .map(|(i, (p, ty))| {
+    this.map(|ty| format!("this: {ty}"))
+        .into_iter()
+        .chain(params.iter().zip(&types).enumerate().map(|(i, (p, ty))| {
             let base = param_name(p.name, i);
             let mut name = base.clone();
             let mut n = 2;
@@ -1423,7 +1427,7 @@ fn render_params(params: &[crate::macro_internal::ParamMeta]) -> String {
                 Some(rest) => format!("{name}?: {rest}"),
                 None => format!("{name}: {ty}"),
             }
-        })
+        }))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -1644,6 +1648,7 @@ mod tests {
     ) -> ExportMeta {
         ExportMeta::Function(FunctionMeta {
             name,
+            this: None,
             params: &[],
             ret_type: number,
             ret_collect,
@@ -1847,15 +1852,21 @@ mod tests {
         ];
         // `a` is followed by a required parameter, so it can't be optional.
         assert_eq!(
-            render_params(&params),
+            render_params(None, &params),
             "a: number | null | undefined, b: string, c?: number | null, d?: number | null"
         );
-        assert_eq!(render_params(&params[..1]), "a?: number | null");
+        assert_eq!(render_params(None, &params[..1]), "a?: number | null");
         assert_eq!(
-            render_params(&params[..2]),
+            render_params(None, &params[..2]),
             "a: number | null | undefined, b: string"
         );
-        assert_eq!(render_params(&[]), "");
+        assert_eq!(render_params(None, &[]), "");
+        // A receiver comes first, and isn't positional.
+        assert_eq!(
+            render_params(Some("Point"), &params[..1]),
+            "this: Point, a?: number | null"
+        );
+        assert_eq!(render_params(Some("Point"), &[]), "this: Point");
     }
 
     #[test]
@@ -1866,7 +1877,7 @@ mod tests {
             param("in_2", string),
         ];
         assert_eq!(
-            render_params(&params),
+            render_params(None, &params),
             "in_: string, in_2: string, in_22: string"
         );
     }

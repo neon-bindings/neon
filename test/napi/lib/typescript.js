@@ -443,22 +443,22 @@ describe("TypeScript declaration generation", () => {
       `Expected Point constructor, got:\n${declarations}`
     );
     assert.ok(
-      declarations.includes("  x(): number;"),
+      declarations.includes("  x(this: Point): number;"),
       `Expected x() method, got:\n${declarations}`
     );
     assert.ok(
-      declarations.includes("  y(): number;"),
+      declarations.includes("  y(this: Point): number;"),
       `Expected y() method, got:\n${declarations}`
     );
   });
 
   it("resolves Self to class name in method params and returns", () => {
     assert.ok(
-      declarations.includes("  distance(other: Point): number;"),
+      declarations.includes("  distance(this: Point, other: Point): number;"),
       `Expected distance(other: Point), got:\n${declarations}`
     );
     assert.ok(
-      declarations.includes("  midpoint(other: Point): Point;"),
+      declarations.includes("  midpoint(this: Point, other: Point): Point;"),
       `Expected midpoint returning Point, got:\n${declarations}`
     );
   });
@@ -483,11 +483,15 @@ describe("TypeScript declaration generation", () => {
 
   it("generates Promise return for async/task methods", () => {
     assert.ok(
-      declarations.includes("  asyncMethod(suffix: string): Promise<string>;"),
+      declarations.includes(
+        "  asyncMethod(this: AsyncClass, suffix: string): Promise<string>;"
+      ),
       `Expected async method with Promise, got:\n${declarations}`
     );
     assert.ok(
-      declarations.includes("  heavyComputation(): Promise<number>;"),
+      declarations.includes(
+        "  heavyComputation(this: AsyncClass): Promise<number>;"
+      ),
       `Expected task method with Promise, got:\n${declarations}`
     );
   });
@@ -496,7 +500,7 @@ describe("TypeScript declaration generation", () => {
     // taskWithChannel(self, _ch: Channel, multiplier: i32) should only show multiplier
     assert.ok(
       declarations.includes(
-        "  taskWithChannel(multiplier: number): Promise<string>;"
+        "  taskWithChannel(this: AsyncClass, multiplier: number): Promise<string>;"
       ),
       `Expected channel param hidden, got:\n${declarations}`
     );
@@ -522,11 +526,13 @@ describe("TypeScript declaration generation", () => {
 
   it("uses renamed method names via #[neon(name)]", () => {
     assert.ok(
-      declarations.includes("  includes(s: string): boolean;"),
+      declarations.includes(
+        "  includes(this: StringBuffer, s: string): boolean;"
+      ),
       `Expected renamed includes method, got:\n${declarations}`
     );
     assert.ok(
-      declarations.includes("  trimStart(): string;"),
+      declarations.includes("  trimStart(this: StringBuffer): string;"),
       `Expected renamed trimStart method, got:\n${declarations}`
     );
   });
@@ -576,7 +582,7 @@ describe("TypeScript declaration generation", () => {
       `Expected tsTaskReturnsOverride(): Promise<bigint>, got:\n${declarations}`
     );
     assert.ok(
-      declarations.includes("  later(): Promise<bigint>;"),
+      declarations.includes("  later(this: ParamOverrides): Promise<bigint>;"),
       `Expected later(): Promise<bigint>, got:\n${declarations}`
     );
     assert.ok(
@@ -762,7 +768,7 @@ describe("TypeScript declaration generation", () => {
 
   it("applies ts_returns override on methods", () => {
     assert.ok(
-      declarations.includes("tsMethodReturns(): bigint"),
+      declarations.includes("tsMethodReturns(this: PublicName): bigint"),
       `Expected tsMethodReturns to return bigint, got:\n${declarations}`
     );
   });
@@ -784,7 +790,9 @@ describe("TypeScript declaration generation", () => {
       `Expected constructor override, got:\n${match[1]}`
     );
     assert.ok(
-      match[1].includes("sum(xs: ReadonlyArray<number>): number;"),
+      match[1].includes(
+        "sum(this: ParamOverrides, xs: ReadonlyArray<number>): number;"
+      ),
       `Expected method override, got:\n${match[1]}`
     );
     assert.strictEqual(new addon.ParamOverrides().sum([1, 2, 3]), 6);
@@ -824,7 +832,7 @@ describe("TypeScript declaration generation", () => {
 
   it("declares a method renamed at runtime under its runtime name", () => {
     assert.ok(
-      declarations.includes("publicName(): string"),
+      declarations.includes("publicName(this: PublicName): string"),
       `Expected renamed method publicName, got:\n${declarations}`
     );
     assert.strictEqual(new addon.PublicName().publicName(), "ok");
@@ -964,9 +972,9 @@ describe("TypeScript declaration generation", () => {
 
   it("declares borrowed arguments of json methods as class instances", () => {
     for (const expected of [
-      "  combine(other: Tally, extra: number[]): number;",
-      "  absorb(other: Tally): number;",
-      "  snapshot(wire: WireTally): WireTally;",
+      "  combine(this: Tally, other: Tally, extra: number[]): number;",
+      "  absorb(this: Tally, other: Tally): number;",
+      "  snapshot(this: Tally, wire: WireTally): WireTally;",
     ]) {
       assert.ok(
         declarations.includes(expected),
@@ -1047,7 +1055,7 @@ describe("TypeScript declaration generation", () => {
 
   it("quotes a method name that is not an identifier", () => {
     assert.ok(
-      declarations.includes('  "two words"(): number;'),
+      declarations.includes('  "two words"(this: ParamOverrides): number;'),
       `Expected a quoted method name, got:\n${declarations}`
     );
     // The declared method exists at runtime under that name.
@@ -1055,7 +1063,7 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(instance["two words"](), 2);
     // A control character is written as `\uXXXX`, never an octal escape.
     assert.ok(
-      declarations.includes('  "\\u00001"(): number;'),
+      declarations.includes('  "\\u00001"(this: ParamOverrides): number;'),
       `Expected an escaped control-character method name, got:\n${declarations}`
     );
     assert.strictEqual(instance["\u00001"](), 3);
@@ -1233,6 +1241,55 @@ describe("TypeScript declaration generation", () => {
       ctorErrors && ctorErrors.includes("TS2673"),
       `Expected PrivateCtor's constructor to be private (TS2673), got:\n${ctorErrors}`
     );
+    // A receiver is declared as a `this` parameter, so a call needs the right
+    // one: directly, detached, or through `.call` and `.bind`.
+    assert.strictEqual(
+      tsc({
+        "receiver-ok.ts": [
+          'import { boxedString, boxedStringConcat, ExportedPoint } from "./index";',
+          'const s: string = boxedStringConcat.call(boxedString("hello"), "!");',
+          "const point = new ExportedPoint(1, 2);",
+          "const getX = point.x;",
+          "const a: number = point.x();",
+          "const b: number = getX.call(point);",
+          "const c: number = getX.bind(point)();",
+        ].join("\n"),
+      }),
+      null
+    );
+    for (const [file, code] of [
+      [
+        "receiver-missing.ts",
+        'import * as addon from "./index";\naddon.boxedStringConcat("!");',
+      ],
+      [
+        "receiver-detached.ts",
+        'import { ExportedPoint } from "./index";\nconst getX = new ExportedPoint(1, 2).x;\ngetX();',
+      ],
+    ]) {
+      const errors = tsc({ [file]: code });
+      assert.ok(
+        errors && errors.includes("TS2684"),
+        `Expected a missing receiver to be rejected (TS2684), got:\n${errors}`
+      );
+    }
+    const wrongReceiver = tsc({
+      "receiver-wrong.ts":
+        'import { ExportedPoint } from "./index";\nnew ExportedPoint(1, 2).x.call({});',
+    });
+    assert.ok(
+      wrongReceiver && wrongReceiver.includes("TS2345"),
+      `Expected a wrong receiver to be rejected (TS2345), got:\n${wrongReceiver}`
+    );
+    // And the runtime agrees.
+    assert.strictEqual(
+      addon.boxedStringConcat.call(addon.boxedString("hello"), "!"),
+      "hello!"
+    );
+    assert.throws(() => addon.boxedStringConcat("!"), TypeError);
+    const getX = new addon.ExportedPoint(1, 2).x;
+    assert.throws(() => getX(), TypeError);
+    assert.strictEqual(getX.call(new addon.ExportedPoint(1, 2)), 1);
     // Classes are nominal: a look-alike object isn't an instance.
     const lookalikeErrors = tsc({
       "lookalike.ts": [

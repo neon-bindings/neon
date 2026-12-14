@@ -510,6 +510,29 @@ fn generate_ts_metadata(
         })
         .collect();
 
+    // The receiver is extracted with `TryFromJs` from JavaScript's `this`,
+    // even in a `json` export.
+    let this_entry = if has_this {
+        let this_arg = sig.inputs.iter().nth(has_context as usize);
+        match this_arg {
+            Some(syn::FnArg::Typed(pat_type)) => {
+                let (ts_type, ts_collect) =
+                    match crate::name::extract_param_ts_type(&pat_type.attrs) {
+                        Some(override_ty) => literal(&override_ty),
+                        None => boundary(&pat_type.ty, false, Position::Param),
+                    };
+                quote::quote!(Some(neon::macro_internal::ParamMeta {
+                    name: "this",
+                    ts_type: #ts_type,
+                    ts_collect: #ts_collect,
+                }))
+            }
+            _ => quote::quote!(None),
+        }
+    } else {
+        quote::quote!(None)
+    };
+
     // `ts_returns` is the declared return type exactly as written, so it isn't
     // wrapped in `Promise<…>` again for an async export.
     let is_async =
@@ -528,6 +551,7 @@ fn generate_ts_metadata(
         static #meta_name: neon::macro_internal::ExportMeta =
             neon::macro_internal::ExportMeta::Function(neon::macro_internal::FunctionMeta {
                 name: #export_name,
+                this: #this_entry,
                 params: &[#(#param_entries),*],
                 ret_type: #ret_type_expr,
                 ret_collect: #ret_collect_expr,

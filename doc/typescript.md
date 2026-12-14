@@ -700,6 +700,19 @@ it to `Record<string, unknown>` when nothing shadows it), or rename the JSON typ
 declaration with `#[ts(rename = "...")]`, which changes only its TypeScript name,
 not its JSON.
 
+**Receivers.** A method unwraps its instance from JavaScript's `this`, and a
+function that takes a `this` argument extracts it from `this` too, so both fail when
+called without the right receiver: a detached method (`const f = point.x; f()`), or
+a receiver function called as a property of the module (`addon.concat("!")`, whose
+`this` is the module). Both are declared with TypeScript's `this` parameter
+(`x(this: Point): number`, `concat(this: BoxedString, rhs: string): string`), which
+isn't positional, so ordinary calls are unchanged, and `.call` and `.bind` with the
+right receiver still type-check. A method's receiver is always declared, though
+TypeScript libraries don't usually declare one: a detached JavaScript method fails
+only if it uses `this`, but a Neon method always does. The receiver is the class
+itself, not TypeScript's polymorphic `this`, since the runtime requires an instance
+of the Neon class. Constructors and static properties have no receiver.
+
 **Optional arguments.** A trailing parameter whose type has an `undefined` member is
 declared optional, with `undefined` dropped from the union: a bare `Option<T>`
 argument is `options?: T | null` rather than `options: T | null | undefined`. N-API
