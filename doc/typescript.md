@@ -414,13 +414,13 @@ pub struct TsJsonProbe<T>(pub PhantomData<T>);
 
 // Rung 1 (most specific): inherent method, available only when T: TsJson.
 impl<T: TsJson> TsJsonProbe<T> {
-    pub fn ts_type_of(&self) -> Cow<'static, str> { T::ts_json() }
+    pub fn neon_ts_type_of(&self) -> Cow<'static, str> { T::ts_json() }
 }
 
 // Rung 3 (fallback): reached via autoref for ALL T.
-pub trait TsJsonFallback { fn ts_type_of(&self) -> Cow<'static, str>; }
+pub trait TsJsonFallback { fn neon_ts_type_of(&self) -> Cow<'static, str>; }
 impl<T> TsJsonFallback for &TsJsonProbe<T> {
-    fn ts_type_of(&self) -> Cow<'static, str> { "unknown".into() }
+    fn neon_ts_type_of(&self) -> Cow<'static, str> { "unknown".into() }
 }
 ```
 
@@ -438,13 +438,13 @@ adapter defines its own trait and implements it for the *bare* probe:
 // In neon-ts-rs. A new, adapter-local trait, so implementing it for a foreign
 // type (TsJsonProbe is defined in neon-typescript) is orphan-legal ("you can
 // always implement your own trait").
-pub trait TsJsonExt { fn ts_type_of(&self) -> Cow<'static, str>; }
+pub trait TsJsonExt { fn neon_ts_type_of(&self) -> Cow<'static, str>; }
 impl<T: ts_rs::TS> TsJsonExt for TsJsonProbe<T> {
-    fn ts_type_of(&self) -> Cow<'static, str> { neon_ts_rs::ts_json::<T>() }
+    fn neon_ts_type_of(&self) -> Cow<'static, str> { neon_ts_rs::ts_json::<T>() }
 }
 ```
 
-The `&`-levels are what order the rungs. The call site is `(&__probe).ts_type_of()`,
+The `&`-levels are what order the rungs. The call site is `(&__probe).neon_ts_type_of()`,
 so the receiver has type `&TsJsonProbe<T>`. Rung 2's method receiver is *also*
 `&TsJsonProbe<T>` (`&self` on `impl … for TsJsonProbe<T>`), the same candidate as
 rung 1's inherent method; since inherent methods outrank trait methods at the same
@@ -456,8 +456,11 @@ The bare probes (`TsFromJsProbe`, `TsIntoJsProbe`, in `neon`) have the same shap
 with **two rungs**: the conversion's shape, then `unknown`. There's no adapter rung,
 because generators only describe serde shapes, which are never what a bare
 conversion produces. Since every bare conversion has a shape, their fallback is only a
-safety net. All three probe families use the same method names (`ts_type_of`,
-`ts_collect_of`), so generated code can call whichever one applies.
+safety net. All three probe families use the same method names (`neon_ts_type_of`,
+`neon_ts_collect_of`), so generated code can call whichever one applies. The names
+are prefixed because any in-scope trait with a method of the same name, implemented
+broadly enough, would be found before the fallback rung and inject its own text into
+the declarations; a generic name like `ts_type_of` is too easy to share by accident.
 
 **Looking through wrappers: the dispatch chain.** Rung 2 fires on the foreign type itself:
 `Json<Foreign>: ts_rs::TS` is false and unfixable (the orphan rule bars anyone from

@@ -2203,8 +2203,8 @@ mod tests {
         use std::marker::PhantomData;
         struct NoImpl;
         let probe = TsIntoJsProbe::<NoImpl>(PhantomData);
-        assert_eq!((&probe).ts_type_of(), "unknown");
+        assert_eq!((&probe).neon_ts_type_of(), "unknown");
         let probe = TsIntoJsProbe::<Option<f64>>(PhantomData);
-        assert_eq!((&probe).ts_type_of(), "number | undefined");
+        assert_eq!((&probe).neon_ts_type_of(), "number | undefined");
     }
 }

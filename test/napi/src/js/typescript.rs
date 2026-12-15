@@ -678,6 +678,41 @@ fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
 
+// An unrelated trait in scope at an export, with a method named like a probe's
+// and implemented for every type, must not be picked over the probe's own
+// fallback rung (which is why the probe methods are prefixed `neon_`).
+mod stray_trait {
+    use std::borrow::Cow;
+
+    #[allow(dead_code)]
+    pub trait Stray {
+        fn ts_type_of(&self) -> Cow<'static, str> {
+            "STRAY".into()
+        }
+        fn ts_collect_of(&self, _: &mut std::collections::BTreeMap<String, String>) {}
+    }
+
+    impl<T: ?Sized> Stray for T {}
+
+    // A JSON payload with no TypeScript description (no `TsJson`, and no
+    // type provider), so its probe reaches the fallback rung, where a stray
+    // method would otherwise win.
+    #[derive(serde::Serialize)]
+    pub struct NoTypeScript {
+        pub n: f64,
+    }
+
+    #[neon::export]
+    fn ts_stray_trait() -> neon::types::extract::Json<NoTypeScript> {
+        neon::types::extract::Json(NoTypeScript { n: 1.0 })
+    }
+
+    #[neon::export]
+    fn ts_stray_trait_number(n: f64) -> f64 {
+        n
+    }
+}
+
 // Aliases with const generic arguments. In `Result<SIZE>`, `SIZE` is a
 // constant, not a type, so the macro must not use it where a type goes; it
 // describes each type only as written, and lets the compiler resolve it.

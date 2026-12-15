@@ -107,7 +107,7 @@
 //!
 //! ```ignore
 //! let (probe, suffix) = (&(&(&Shape::<R>::new()).peel_result()).bare()).finish_return();
-//! let ts = (&probe).ts_type_of();
+//! let ts = (&probe).neon_ts_type_of();
 //! ```
 //!
 //! For `R = Result<Json<User>, String>`:
@@ -116,7 +116,7 @@
 //!    `Shape<Json<User>>`.
 //! 2. `bare`: the impl for `Shape<Json<P>>` matches, giving `JsonStage<User>`.
 //! 3. `finish_return`: gives `(TsJsonProbe<User>, "")`.
-//! 4. `ts_type_of`: `User`'s JSON shape, through `TsJson`, or a type
+//! 4. `neon_ts_type_of`: `User`'s JSON shape, through `TsJson`, or a type
 //!    provider's adapter (see below), or `unknown`.
 //!
 //! For `R = f64`, no specific impl matches at the first two steps, so their
@@ -166,9 +166,16 @@
 //! - [`TsIntoJsProbe<T>`], for bare returns, has two: `T: TsIntoJs`, then
 //!   `unknown`.
 //!
-//! All three use the same method names, `ts_type_of` and `ts_collect_of`, so
-//! the generated code can call whichever probe the chain chose without
-//! knowing which it is.
+//! All three use the same method names, `neon_ts_type_of` and
+//! `neon_ts_collect_of`, so the generated code can call whichever probe the
+//! chain chose without knowing which it is.
+//!
+//! The names are prefixed because method resolution has no notion of which
+//! trait was *meant*: any trait in scope at the export with a method of the
+//! same name, implemented for every type (or for the probe's type), would be
+//! found before the fallback rung, and its result would end up in the
+//! declarations. A generic name like `ts_type_of` is too easy for an unrelated
+//! trait to share.
 //!
 //! `TsJsonProbe` lives in `neon-typescript`, not here, so that an adapter crate
 //! can implement its own trait for it (the orphan rule allows implementing
@@ -211,27 +218,27 @@ use super::{TsFromJs, TsIntoJs};
 pub struct TsFromJsProbe<T: ?Sized>(pub PhantomData<T>);
 
 impl<T: TsFromJs + ?Sized> TsFromJsProbe<T> {
-    pub fn ts_type_of(&self) -> Cow<'static, str> {
+    pub fn neon_ts_type_of(&self) -> Cow<'static, str> {
         T::ts_from_js()
     }
 
-    pub fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
+    pub fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
         T::ts_from_js_collect(decls);
     }
 }
 
 #[doc(hidden)]
 pub trait TsFromJsFallback {
-    fn ts_type_of(&self) -> Cow<'static, str>;
-    fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
+    fn neon_ts_type_of(&self) -> Cow<'static, str>;
+    fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
 }
 
 impl<T: ?Sized> TsFromJsFallback for &TsFromJsProbe<T> {
-    fn ts_type_of(&self) -> Cow<'static, str> {
+    fn neon_ts_type_of(&self) -> Cow<'static, str> {
         "unknown".into()
     }
 
-    fn ts_collect_of(&self, _: &mut BTreeMap<String, String>) {}
+    fn neon_ts_collect_of(&self, _: &mut BTreeMap<String, String>) {}
 }
 
 /// Describes a bare return of type `T`.
@@ -239,27 +246,27 @@ impl<T: ?Sized> TsFromJsFallback for &TsFromJsProbe<T> {
 pub struct TsIntoJsProbe<T: ?Sized>(pub PhantomData<T>);
 
 impl<T: TsIntoJs + ?Sized> TsIntoJsProbe<T> {
-    pub fn ts_type_of(&self) -> Cow<'static, str> {
+    pub fn neon_ts_type_of(&self) -> Cow<'static, str> {
         T::ts_into_js()
     }
 
-    pub fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
+    pub fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
         T::ts_into_js_collect(decls);
     }
 }
 
 #[doc(hidden)]
 pub trait TsIntoJsFallback {
-    fn ts_type_of(&self) -> Cow<'static, str>;
-    fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
+    fn neon_ts_type_of(&self) -> Cow<'static, str>;
+    fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
 }
 
 impl<T: ?Sized> TsIntoJsFallback for &TsIntoJsProbe<T> {
-    fn ts_type_of(&self) -> Cow<'static, str> {
+    fn neon_ts_type_of(&self) -> Cow<'static, str> {
         "unknown".into()
     }
 
-    fn ts_collect_of(&self, _: &mut BTreeMap<String, String>) {}
+    fn neon_ts_collect_of(&self, _: &mut BTreeMap<String, String>) {}
 }
 
 /// A probe and the suffix to append to its type (`" | undefined"`, say): what
@@ -512,7 +519,7 @@ mod tests {
     macro_rules! bare_return {
         ($ty:ty) => {{
             let (probe, suffix) = (&(&(&Shape::<$ty>::new()).peel_result()).bare()).finish_return();
-            format!("{}{}", (&probe).ts_type_of(), suffix)
+            format!("{}{}", (&probe).neon_ts_type_of(), suffix)
         }};
     }
 
@@ -537,11 +544,14 @@ mod tests {
     fn options() {
         let (probe, suffix) = (&Shape::<Option<f64>>::new()).json_param();
         assert_eq!(
-            format!("{}{}", (&probe).ts_type_of(), suffix),
+            format!("{}{}", (&probe).neon_ts_type_of(), suffix),
             "number | null | undefined"
         );
         let (probe, suffix) = (&Shape::<Vec<f64>>::new()).json_param();
-        assert_eq!(format!("{}{}", (&probe).ts_type_of(), suffix), "number[]");
+        assert_eq!(
+            format!("{}{}", (&probe).neon_ts_type_of(), suffix),
+            "number[]"
+        );
         assert_eq!(bare_return!(Option<f64>), "number | undefined");
     }
 }

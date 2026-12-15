@@ -24,9 +24,9 @@ struct Bridged {
 #[test]
 fn prelude_enables_the_ts_rs_rung() {
     let probe = TsJsonProbe::<OnlyTs>(PhantomData);
-    assert_eq!((&probe).ts_type_of(), "OnlyTs");
+    assert_eq!((&probe).neon_ts_type_of(), "OnlyTs");
     let probe = TsJsonProbe::<Vec<OnlyTs>>(PhantomData);
-    assert_eq!((&probe).ts_type_of(), "Array<OnlyTs>");
+    assert_eq!((&probe).neon_ts_type_of(), "Array<OnlyTs>");
 }
 
 #[test]

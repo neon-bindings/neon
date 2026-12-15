@@ -131,18 +131,18 @@ fn is_compound(ty: &str) -> bool {
 //
 // Usage in macro-generated code:
 //   let __probe = TsJsonProbe::<SomeType>(PhantomData);
-//   (&__probe).ts_type_of()
+//   (&__probe).neon_ts_type_of()
 
 /// Compile-time probe for whether a JSON payload type implements `TsJson`.
 pub struct TsJsonProbe<T: ?Sized>(pub PhantomData<T>);
 
 // Higher priority: inherent method, available only when T: TsJson
 impl<T: TsJson + ?Sized> TsJsonProbe<T> {
-    pub fn ts_type_of(&self) -> Cow<'static, str> {
+    pub fn neon_ts_type_of(&self) -> Cow<'static, str> {
         T::ts_json()
     }
 
-    pub fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
+    pub fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
         T::ts_json_collect(decls);
     }
 }
@@ -151,16 +151,16 @@ impl<T: TsJson + ?Sized> TsJsonProbe<T> {
 /// type. Reached via autoref (`(&probe).method()` resolves to `&TsJsonProbe<T>`
 /// first, then falls through to `&&TsJsonProbe<T>`, which matches this impl).
 pub trait TsJsonFallback {
-    fn ts_type_of(&self) -> Cow<'static, str>;
-    fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
+    fn neon_ts_type_of(&self) -> Cow<'static, str>;
+    fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
 }
 
 impl<T: ?Sized> TsJsonFallback for &TsJsonProbe<T> {
-    fn ts_type_of(&self) -> Cow<'static, str> {
+    fn neon_ts_type_of(&self) -> Cow<'static, str> {
         "unknown".into()
     }
 
-    fn ts_collect_of(&self, _: &mut BTreeMap<String, String>) {}
+    fn neon_ts_collect_of(&self, _: &mut BTreeMap<String, String>) {}
 }
 
 // ——— Primitive impls ———
@@ -481,8 +481,8 @@ mod tests {
     fn probe_falls_back_to_unknown() {
         struct NoImpl;
         let probe = TsJsonProbe::<NoImpl>(PhantomData);
-        assert_eq!((&probe).ts_type_of(), "unknown");
+        assert_eq!((&probe).neon_ts_type_of(), "unknown");
         let probe = TsJsonProbe::<f64>(PhantomData);
-        assert_eq!((&probe).ts_type_of(), "number");
+        assert_eq!((&probe).neon_ts_type_of(), "number");
     }
 }

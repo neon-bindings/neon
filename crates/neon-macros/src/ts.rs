@@ -165,7 +165,7 @@ fn dispatch_chain(ty: &syn::Type, steps: &[&str]) -> TsTokens {
         quote::quote!(|| {
             use neon::macro_internal::dispatch_prelude::*;
             let (__probe, __suffix) = #chain;
-            let __ts: std::borrow::Cow<'static, str> = (&__probe).ts_type_of();
+            let __ts: std::borrow::Cow<'static, str> = (&__probe).neon_ts_type_of();
             if __suffix.is_empty() {
                 __ts
             } else {
@@ -175,7 +175,7 @@ fn dispatch_chain(ty: &syn::Type, steps: &[&str]) -> TsTokens {
         quote::quote!(|decls| {
             use neon::macro_internal::dispatch_prelude::*;
             let (__probe, _) = #chain;
-            (&__probe).ts_collect_of(decls)
+            (&__probe).neon_ts_collect_of(decls)
         }),
     )
 }

@@ -1077,6 +1077,19 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(fromObject, null);
   });
 
+  it("isn't affected by an unrelated trait with a probe-like method", () => {
+    assert.ok(
+      !declarations.includes("STRAY") &&
+        declarations.includes(
+          "export declare function tsStrayTraitNumber(n: number): number;"
+        ) &&
+        declarations.includes(
+          "export declare function tsStrayTrait(): unknown;"
+        ),
+      `Expected the stray trait to be ignored, got:\n${declarations}`
+    );
+  });
+
   it("describes aliases with const generic arguments", () => {
     for (const expected of [
       "export declare function tsConstResultAlias(): Uint8Array;",
