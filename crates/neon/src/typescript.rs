@@ -737,11 +737,10 @@ impl<T: TsJson> TsIntoJs for &Json<T> {
 // How the macros turn each argument and return type into a TypeScript type,
 // at the export, is in `dispatch`.
 
-#[doc(hidden)]
-pub mod dispatch;
-
-#[doc(hidden)]
-pub use self::dispatch::{TsFromJsFallback, TsFromJsProbe, TsIntoJsFallback, TsIntoJsProbe};
+// Private to the crate, so it's left out of the public docs but rendered with
+// `--document-private-items`. The macros reach its items through
+// `macro_internal`.
+pub(crate) mod dispatch;
 
 // ——— Generation ———
 
@@ -2205,6 +2204,7 @@ mod tests {
     #[allow(clippy::needless_borrow)]
     #[test]
     fn bare_probe_falls_back_to_unknown() {
+        use super::dispatch::{TsIntoJsFallback, TsIntoJsProbe};
         use std::marker::PhantomData;
         struct NoImpl;
         let probe = TsIntoJsProbe::<NoImpl>(PhantomData);

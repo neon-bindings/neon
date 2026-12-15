@@ -73,8 +73,11 @@ pub use crate::__neon_typescript_metadata as typescript_metadata;
 // resolves at the export. See `neon::typescript::dispatch` for how it works.
 #[cfg(feature = "typescript")]
 pub use crate::typescript::{
-    dispatch::{prelude as dispatch_prelude, Shape},
-    TsFromJs, TsFromJsFallback, TsFromJsProbe, TsIntoJs, TsIntoJsFallback, TsIntoJsProbe,
+    dispatch::{
+        prelude as dispatch_prelude, Shape, TsFromJsFallback, TsFromJsProbe, TsIntoJsFallback,
+        TsIntoJsProbe,
+    },
+    TsFromJs, TsIntoJs,
 };
 #[cfg(feature = "typescript")]
 pub use neon_typescript::{TsJsonFallback, TsJsonProbe};

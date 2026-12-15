@@ -1,6 +1,13 @@
 //! How the export macros turn a Rust type into a TypeScript type.
 //!
-//! This module is internal mechanism, for maintainers. Users never see it.
+//! This module is internal mechanism, for maintainers. Users never see it:
+//! the module is private to the crate, and the macros reach what they need
+//! through re-exports in the hidden `macro_internal` module. To read it as
+//! rendered documentation:
+//!
+//! ```text
+//! cargo doc -p neon --features typescript,serde --document-private-items --open
+//! ```
 //!
 //! # The problem
 //!
@@ -221,7 +228,6 @@ use super::{TsFromJs, TsIntoJs};
 // safety net.
 
 /// Describes a bare argument of type `T`.
-#[doc(hidden)]
 pub struct TsFromJsProbe<T: ?Sized>(pub PhantomData<T>);
 
 impl<T: TsFromJs + ?Sized> TsFromJsProbe<T> {
@@ -234,7 +240,6 @@ impl<T: TsFromJs + ?Sized> TsFromJsProbe<T> {
     }
 }
 
-#[doc(hidden)]
 pub trait TsFromJsFallback {
     fn neon_ts_type_of(&self) -> Cow<'static, str>;
     fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
@@ -249,7 +254,6 @@ impl<T: ?Sized> TsFromJsFallback for &TsFromJsProbe<T> {
 }
 
 /// Describes a bare return of type `T`.
-#[doc(hidden)]
 pub struct TsIntoJsProbe<T: ?Sized>(pub PhantomData<T>);
 
 impl<T: TsIntoJs + ?Sized> TsIntoJsProbe<T> {
@@ -262,7 +266,6 @@ impl<T: TsIntoJs + ?Sized> TsIntoJsProbe<T> {
     }
 }
 
-#[doc(hidden)]
 pub trait TsIntoJsFallback {
     fn neon_ts_type_of(&self) -> Cow<'static, str>;
     fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
@@ -292,7 +295,6 @@ const OPTION_RETURN: &str = " | undefined";
 
 /// The type a dispatch chain starts from, exactly as the user wrote it, carried as a
 /// type parameter.
-#[doc(hidden)]
 pub struct Shape<T: ?Sized>(PhantomData<T>);
 
 impl<T: ?Sized> Shape<T> {
@@ -316,7 +318,6 @@ impl<T, E> Shape<Result<T, E>> {
     }
 }
 
-#[doc(hidden)]
 pub trait PeelResultFallback {
     type Unchanged: ?Sized;
     fn neon_ts_peel_result(&self) -> Shape<Self::Unchanged>;
@@ -338,7 +339,6 @@ impl<T, F> Shape<std::sync::LazyLock<T, F>> {
     }
 }
 
-#[doc(hidden)]
 pub trait PeelLazyLockFallback {
     type Unchanged: ?Sized;
     fn neon_ts_peel_lazy_lock(&self) -> Shape<Self::Unchanged>;
@@ -362,7 +362,6 @@ impl<T> Shape<Option<T>> {
     }
 }
 
-#[doc(hidden)]
 pub trait JsonParamFallback {
     type Whole: ?Sized;
     fn neon_ts_json_param(&self) -> Described<TsJsonProbe<Self::Whole>>;
@@ -390,16 +389,13 @@ impl<T: ?Sized> Shape<T> {
 // `neon_ts_finish_param` or `neon_ts_finish_return` looks at the next level.
 
 /// A bare `Json<P>`: described by `P`'s JSON shape.
-#[doc(hidden)]
 pub struct JsonStage<P: ?Sized>(PhantomData<P>);
 
 /// A bare `Option<X>`: an optional JSON payload if `X` is `Json<P>`, otherwise
 /// the bare `Option`.
-#[doc(hidden)]
 pub struct OptionStage<X: ?Sized>(PhantomData<X>);
 
 /// Any other bare type: described by its bare conversion.
-#[doc(hidden)]
 pub struct BareStage<W: ?Sized>(PhantomData<W>);
 
 #[cfg(feature = "serde")]
@@ -415,7 +411,6 @@ impl<X> Shape<Option<X>> {
     }
 }
 
-#[doc(hidden)]
 pub trait BareFallback {
     type Whole: ?Sized;
     fn neon_ts_bare(&self) -> BareStage<Self::Whole>;
@@ -437,7 +432,6 @@ impl<Q> JsonStage<Option<Q>> {
     }
 }
 
-#[doc(hidden)]
 pub trait JsonStageFallback {
     type Payload: ?Sized;
     fn neon_ts_finish_param(&self) -> Described<TsJsonProbe<Self::Payload>>;
@@ -472,7 +466,6 @@ impl<P> OptionStage<crate::types::extract::Json<P>> {
     }
 }
 
-#[doc(hidden)]
 pub trait OptionStageFallback {
     type Payload;
     fn neon_ts_finish_param(&self) -> Described<TsFromJsProbe<Option<Self::Payload>>>;
@@ -504,7 +497,6 @@ impl<W: ?Sized> BareStage<W> {
 
 /// The fallback traits, which have to be in scope for autoref specialization
 /// to find them. The generated code glob-imports this.
-#[doc(hidden)]
 pub mod prelude {
     pub use super::{
         BareFallback as _, JsonParamFallback as _, JsonStageFallback as _,

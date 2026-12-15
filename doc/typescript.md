@@ -481,7 +481,8 @@ the wrapper it looks through and a fallback rung that passes anything else along
 The chain ends in the probe to call, which is called at the
 export so that rung 2's trait is in scope. The steps, why they're split into
 several stage types, and how to add one are documented for maintainers in the
-`neon::typescript::dispatch` module. Peeling can't happen inside a generic helper
+`neon::typescript::dispatch` module (a private module: render it with
+`cargo doc -p neon --features typescript,serde --document-private-items`). Peeling can't happen inside a generic helper
 either way: there, a `T: TsJson` bound would exclude exactly the foreign types rung
 2 exists for. The same constraint explains the one known gap:
 a `Json` *nested* inside a bare wrapper the dispatch chain doesn't look through
