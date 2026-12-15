@@ -849,7 +849,9 @@ require("fs").writeFileSync("index.d.ts", addon[Symbol.for("neon:types")]);
 ```
 
 Auto-attach runs before user-defined exports, so it works even with a custom
-`#[neon::main]`. During module init, it only defines the property, as a getter; the
+`#[neon::main]`. During module init, it only defines the property, as a
+non-enumerable getter (so copying the exports, as in `{ ...addon }`, doesn't read
+it); the
 declarations are generated the first time it's read, once per process. They're a
 diagnostic that nothing at runtime depends on, so `require()` shouldn't pay for
 them: generating them at load cost about 0.6 ms per process (3.3 ms in a debug

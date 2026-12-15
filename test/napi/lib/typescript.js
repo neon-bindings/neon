@@ -1285,8 +1285,14 @@ describe("TypeScript declaration generation", () => {
       Symbol.for("neon:types")
     );
     assert.strictEqual(typeof descriptor.get, "function");
-    assert.ok(descriptor.enumerable && descriptor.configurable);
+    assert.ok(descriptor.configurable);
     assert.strictEqual(addon[Symbol.for("neon:types")], fromSymbol);
+    // It isn't enumerable, so copying the exports, as a wrapper module might,
+    // doesn't read it (which would generate the declarations, and throw on a
+    // collision).
+    assert.strictEqual(descriptor.enumerable, false);
+    assert.ok(!(Symbol.for("neon:types") in { ...addon }));
+    assert.ok(!(Symbol.for("neon:types") in Object.assign({}, addon)));
   });
 
   it("emits export keyword on type aliases", () => {

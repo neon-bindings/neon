@@ -1573,17 +1573,20 @@ pub(crate) fn attach_to_module<'cx>(
         symbol_for.call(cx, Handle::upcast::<JsValue>(&symbol_fn), [types_key_arg])?;
 
     // Object.defineProperty(exports, symbol, {
-    //     get: readDeclarations, enumerable: true, configurable: true,
+    //     get: readDeclarations, configurable: true,
     // })
+    //
+    // Not enumerable: copying the exports (`{ ...addon }`, `Object.assign`)
+    // reads enumerable symbol properties, so an ordinary wrapper module would
+    // otherwise generate the declarations, and fail to load on a collision.
     // (`Object` is a function, so it doesn't downcast to `JsObject`.)
     let object: Handle<JsFunction> = cx.global("Object")?;
     let define_property: Handle<JsFunction> = object.get(cx, "defineProperty")?;
     let getter = JsFunction::new(cx, read_declarations)?;
     let descriptor = cx.empty_object();
     descriptor.set(cx, "get", getter)?;
-    let yes = cx.boolean(true);
-    descriptor.set(cx, "enumerable", yes)?;
-    descriptor.set(cx, "configurable", yes)?;
+    let configurable = cx.boolean(true);
+    descriptor.set(cx, "configurable", configurable)?;
     define_property.call(
         cx,
         object,
