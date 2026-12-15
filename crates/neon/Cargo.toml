@@ -112,6 +112,7 @@ features = [
     "futures",
     "napi-experimental",
     "doc-dependencies",
+    "serde",
     "sys",
     "typescript",
 ]
