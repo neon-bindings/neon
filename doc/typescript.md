@@ -53,17 +53,23 @@ Precisely:
 - **An argument type matches what the runtime accepts, except where documented.**
   It's wider where TypeScript can't express the exact set or Neon can't know it
   (`object` admits functions; a type with no known TypeScript type is `unknown`),
-  so `tsc` misses some invalid calls. It's narrower only for JSON arguments, which
-  are declared with the shape serde emits although serde may accept more on input
+  so `tsc` misses some invalid calls. It's narrower only in three documented cases,
+  where an unusual but valid call may need a cast: JSON arguments, which are
+  declared with the shape serde emits although serde may accept more on input
   (`#[serde(alias)]`, for example; see
-  [Alternatives considered §9](#alternatives-considered)), so an unusual but valid
-  call may need a cast. Any other mismatch is a bug.
+  [Alternatives considered §9](#alternatives-considered)); a `Handle<JsArray>`,
+  which is declared mutable, so it rejects a readonly array, because Rust may
+  mutate it; and receivers, which are declared idiomatically although the runtime
+  also accepts a wrapper object for a primitive (`f.call(new Number(3))` for
+  `this: number`) and a boxed primitive for an object (`f.call(3)` for
+  `this: object`). Any other mismatch is a bug.
 
 The documented cases are `object` (in
 [Where type information comes from](#where-type-information-comes-from)), map keys,
 JSON integers and non-finite floats (in
-[Serde fidelity](#serde-fidelity-is-the-generators-concern)), and §9, including
-JSON arguments' `JSON.stringify` conversion. The TypeScript conformance test
+[Serde fidelity](#serde-fidelity-is-the-generators-concern)), §9, including
+JSON arguments' `JSON.stringify` conversion, and array handles and receivers (in
+[Generation and output](#generation-and-output)). The TypeScript conformance test
 (`test/napi/lib/conformance.js`) checks the rule for every shape Neon owns: it calls
 each conversion with a set of sample values, asks `tsc` whether each call is allowed
 by the generated declarations, checks every returned value against its declared
@@ -741,7 +747,11 @@ however it's called: a primitive receiver arrives boxed (`f.call(1)` passes a
 receiver that doesn't convert as it is, but is a boxed number, string, boolean, or
 bigint, is converted from its primitive: `this: f64` accepts `f.call(1)` (and,
 indistinguishably, `f.call(new Number(1))`), while `this: Handle<JsObject>` still
-gets the `Number` object. The primitive is read with the wrapper's original
+gets the `Number` object. (So the runtime accepts a little more than a receiver's
+declared type: a wrapper object for a primitive type, and a boxed primitive for an
+object type. The declarations stay idiomatic, `this: number` and `this: object`,
+since a primitive and its wrapper can't be told apart once boxed.) The primitive is
+read with the wrapper's original
 `prototype.valueOf`, which is also the brand check; with Node-API 6, those are
 captured when the module loads, so code that later replaces them, or rebinds
 `globalThis.Number`, doesn't change how receivers convert. A receiver's declared type has no `null` or `undefined`
