@@ -484,7 +484,8 @@ several stage types, and how to add one are documented for maintainers in the
 `neon::typescript::dispatch` module. Peeling can't happen inside a generic helper
 either way: there, a `T: TsJson` bound would exclude exactly the foreign types rung
 2 exists for. The same constraint explains the one known gap:
-a `Json` *nested* inside a bare wrapper (e.g. `Option<Json<IndexMap<…>>>`) is
+a `Json` *nested* inside a bare wrapper the dispatch chain doesn't look through
+(e.g. `Either<Json<A>, Json<B>>`; it does look through `Option<Json<T>>`) is
 described by `impl<T: TsJson> TsFromJs for Json<T>`, which can't consult the adapter,
 so a foreign payload there falls back to `unknown`. Workarounds: wrap the payload in
 a newtype that derives `TsJson`, or set the type with `#[neon(ts_type = "...")]`.
