@@ -822,7 +822,8 @@ A collision makes `generate()` return an error that lists every collision, with 
 to rename (`name = "..."`, `class(name = "...")`, or the generator's rename, such as
 ts-rs's `#[ts(rename = "...")]`). Auto-attach never fails `require()`: on a
 collision, reading `Symbol.for("neon:types")` throws the error instead, so the
-failure surfaces where the declarations are extracted. Neon doesn't rename anything
+failure surfaces where the declarations are extracted. (They're only generated on
+that read; see [Auto-attach](#generation-and-output).) Neon doesn't rename anything
 itself, since the types are written by name into other declarations, and a
 generated name would be an unpredictable part of the API.
 
@@ -839,8 +840,8 @@ the conformance test requires at least 5.9, but that's a requirement of Neon's o
 test suite, not of code consuming the declarations.
 
 **Auto-attach.** When the `typescript` feature is on, Neon attaches the generated
-declarations to the addon's module exports under `Symbol.for("neon:types")` during
-module init, so a small Node script can extract them without a Rust-side shim:
+declarations to the addon's module exports under `Symbol.for("neon:types")`, so a
+small Node script can extract them without a Rust-side shim:
 
 ```js
 const addon = require("./index.node");
@@ -848,7 +849,13 @@ require("fs").writeFileSync("index.d.ts", addon[Symbol.for("neon:types")]);
 ```
 
 Auto-attach runs before user-defined exports, so it works even with a custom
-`#[neon::main]`. Module scoping (wrapping the output in `declare module "…" { … }`
+`#[neon::main]`. During module init, it only defines the property, as a getter; the
+declarations are generated the first time it's read, once per process. They're a
+diagnostic that nothing at runtime depends on, so `require()` shouldn't pay for
+them: generating them at load cost about 0.6 ms per process (3.3 ms in a debug
+build) for the test addon's 387 metadata entries, every time it loaded, including
+in production. Generating on read also keeps any failure, including a bug that
+panics, out of `require()`. Module scoping (wrapping the output in `declare module "…" { … }`
 for addons loaded through a shim) is out of scope for this iteration; a consumer who
 needs it can wrap the flat output themselves.
 

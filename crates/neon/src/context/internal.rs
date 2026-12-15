@@ -81,6 +81,7 @@ fn init(cx: ModuleContext) -> NeonResult<()> {
     // Attaching the generated declarations is best-effort: it's a diagnostic
     // feature, so a failure (e.g. a shadowed `Symbol` global) must not keep
     // the addon from loading. Any exception it throws is caught and dropped.
+    // It only defines a getter; the declarations are generated when it's read.
     #[cfg(feature = "typescript")]
     {
         use crate::context::Context;

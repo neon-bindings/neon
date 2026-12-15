@@ -1278,6 +1278,15 @@ describe("TypeScript declaration generation", () => {
     const fromSymbol = addon[Symbol.for("neon:types")];
     assert.strictEqual(typeof fromSymbol, "string");
     assert.ok(fromSymbol.length > 0);
+    // It's a getter, which generates the declarations on first read (rather
+    // than during `require()`), and returns the same text every time.
+    const descriptor = Object.getOwnPropertyDescriptor(
+      addon,
+      Symbol.for("neon:types")
+    );
+    assert.strictEqual(typeof descriptor.get, "function");
+    assert.ok(descriptor.enumerable && descriptor.configurable);
+    assert.strictEqual(addon[Symbol.for("neon:types")], fromSymbol);
   });
 
   it("emits export keyword on type aliases", () => {

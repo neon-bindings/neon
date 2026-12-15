@@ -1542,14 +1542,19 @@ fn contains_word(haystack: &str, word: &str) -> bool {
 #[cfg(feature = "typescript")]
 static DTS: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
 
-/// Attach the generated TypeScript declarations to the module exports under
-/// `Symbol.for("neon:types")`. Called automatically during module init when
-/// the `typescript` feature is enabled.
+/// Make the generated TypeScript declarations available on the module exports
+/// under `Symbol.for("neon:types")`. Called automatically during module init
+/// when the `typescript` feature is enabled.
 ///
 /// This lets tools (e.g. a `neon types` CLI, or a small Node script) extract
-/// the `.d.ts` text by loading the addon and reading the well-known symbol. If
-/// generation fails, reading the symbol throws the error instead, so the
-/// failure surfaces where the declarations are extracted, never at `require()`.
+/// the `.d.ts` text by loading the addon and reading the well-known symbol.
+///
+/// Only the property is defined here, as a getter. The declarations are a
+/// diagnostic, which nothing at runtime depends on, so they're generated when
+/// the symbol is first read, not during `require()`: loading costs nothing
+/// more, and any failure surfaces where the declarations are extracted, never
+/// at `require()`. A collision makes reading the symbol throw the report, and
+/// so does a panic during generation (as with any Neon function).
 #[cfg(feature = "typescript")]
 pub(crate) fn attach_to_module<'cx>(
     cx: &mut crate::context::ModuleContext<'cx>,
@@ -1567,42 +1572,39 @@ pub(crate) fn attach_to_module<'cx>(
     let types_symbol: Handle<JsValue> =
         symbol_for.call(cx, Handle::upcast::<JsValue>(&symbol_fn), [types_key_arg])?;
 
-    match DTS.get_or_init(|| generate().map_err(|err| err.to_string())) {
-        Ok(dts) => {
-            let dts = cx.string(dts);
-            exports.set(cx, types_symbol, dts)?;
-        }
-        Err(_) => {
-            // Object.defineProperty(exports, symbol, { get: throwGenerateError })
-            // (`Object` is a function, so it doesn't downcast to `JsObject`.)
-            let object: Handle<JsFunction> = cx.global("Object")?;
-            let define_property: Handle<JsFunction> = object.get(cx, "defineProperty")?;
-            let getter = JsFunction::new(cx, throw_generate_error)?;
-            let descriptor = cx.empty_object();
-            descriptor.set(cx, "get", getter)?;
-            define_property.call(
-                cx,
-                object,
-                [exports.upcast(), types_symbol, descriptor.upcast()],
-            )?;
-        }
-    }
+    // Object.defineProperty(exports, symbol, {
+    //     get: readDeclarations, enumerable: true, configurable: true,
+    // })
+    // (`Object` is a function, so it doesn't downcast to `JsObject`.)
+    let object: Handle<JsFunction> = cx.global("Object")?;
+    let define_property: Handle<JsFunction> = object.get(cx, "defineProperty")?;
+    let getter = JsFunction::new(cx, read_declarations)?;
+    let descriptor = cx.empty_object();
+    descriptor.set(cx, "get", getter)?;
+    let yes = cx.boolean(true);
+    descriptor.set(cx, "enumerable", yes)?;
+    descriptor.set(cx, "configurable", yes)?;
+    define_property.call(
+        cx,
+        object,
+        [exports.upcast(), types_symbol, descriptor.upcast()],
+    )?;
 
     Ok(())
 }
 
-/// The getter for `Symbol.for("neon:types")` when generation failed.
+/// The getter for `Symbol.for("neon:types")`: generates the declarations on
+/// first use, and returns them, or throws the collision report.
 #[cfg(feature = "typescript")]
-fn throw_generate_error(
+fn read_declarations(
     mut cx: crate::context::FunctionContext,
 ) -> crate::result::JsResult<crate::types::JsValue> {
     use crate::context::Context;
 
-    let message = match DTS.get() {
-        Some(Err(message)) => message.as_str(),
-        _ => "Neon couldn't generate TypeScript declarations",
-    };
-    cx.throw_error(message)
+    match DTS.get_or_init(|| generate().map_err(|err| err.to_string())) {
+        Ok(dts) => Ok(cx.string(dts).upcast()),
+        Err(message) => cx.throw_error(message),
+    }
 }
 
 #[cfg(test)]
