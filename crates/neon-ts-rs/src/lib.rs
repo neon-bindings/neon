@@ -108,8 +108,8 @@ fn cfg() -> Config {
 /// is exactly what ts-rs supports: a foreign type ts-rs doesn't implement is
 /// still `unknown`.
 pub trait TsJsonExt {
-    fn ts_json_of(&self) -> Cow<'static, str>;
-    fn ts_json_collect_of(&self, decls: &mut BTreeMap<String, String>);
+    fn ts_type_of(&self) -> Cow<'static, str>;
+    fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
 }
 
 // Mechanism (maintainers): this is the ts-rs tier of the JSON type probe in
@@ -118,23 +118,11 @@ pub trait TsJsonExt {
 // probe's inherent `TsJson` method, so a native `TsJson` impl still wins and
 // this only catches genuinely-foreign payloads. Invisible unless imported.
 impl<T: TS + 'static + ?Sized> TsJsonExt for neon_typescript::TsJsonProbe<T> {
-    fn ts_json_of(&self) -> Cow<'static, str> {
+    fn ts_type_of(&self) -> Cow<'static, str> {
         ts_json::<T>()
     }
 
-    fn ts_json_collect_of(&self, decls: &mut BTreeMap<String, String>) {
-        ts_json_collect::<T>(decls)
-    }
-}
-
-// The `Ok` type of a returned `Result` that Neon recognized by type rather than
-// by name (e.g. behind an alias).
-impl<T: TS + 'static, E> TsJsonExt for neon_typescript::TsJsonOkProbe<Result<T, E>> {
-    fn ts_json_of(&self) -> Cow<'static, str> {
-        ts_json::<T>()
-    }
-
-    fn ts_json_collect_of(&self, decls: &mut BTreeMap<String, String>) {
+    fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
         ts_json_collect::<T>(decls)
     }
 }

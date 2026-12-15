@@ -66,91 +66,18 @@ macro_rules! __neon_typescript_metadata {
 #[doc(hidden)]
 pub use crate::__neon_typescript_metadata as typescript_metadata;
 
-// ——— TypeScript probes ———
+// ——— TypeScript ladder ———
 //
-// The macros resolve each argument and return type through one of three
-// autoref-specialization probes, chosen by the conversion used at that
-// position: JSON (`TsJsonProbe`, which lives in `neon-typescript` so adapters
-// can hang a rung on it), bare arguments (`TsFromJsProbe`), or bare returns
-// (`TsIntoJsProbe`). See `neon::typescript` for details.
+// The macros describe each argument and return type with a ladder of method
+// calls, starting from `Shape` and ending in a probe, which the compiler
+// resolves at the export. See `neon::typescript::ladder` for how it works.
 #[cfg(feature = "typescript")]
 pub use crate::typescript::{
+    ladder::{prelude as ladder_prelude, Shape},
     TsFromJs, TsFromJsFallback, TsFromJsProbe, TsIntoJs, TsIntoJsFallback, TsIntoJsProbe,
 };
 #[cfg(feature = "typescript")]
-pub use neon_typescript::{
-    IsOptionFallback, IsOptionOfFallback, IsOptionOfProbe, IsOptionProbe, IsResultFallback,
-    IsResultOkFallback, IsResultOkProbe, IsResultProbe, TsJsonFallback, TsJsonOkProbe, TsJsonProbe,
-};
-
-/// Compile-time probe for whether `T` is `Json<Option<_>>`, which also accepts
-/// `undefined` as an argument (it deserializes as `None`).
-#[doc(hidden)]
-pub struct IsJsonOptionProbe<T: ?Sized>(pub PhantomData<T>);
-
-#[cfg(feature = "serde")]
-impl<T> IsJsonOptionProbe<crate::types::extract::Json<Option<T>>> {
-    pub fn is_json_option(&self) -> bool {
-        true
-    }
-}
-
-#[doc(hidden)]
-pub trait IsJsonOptionFallback {
-    fn is_json_option(&self) -> bool;
-}
-
-impl<T: ?Sized> IsJsonOptionFallback for &IsJsonOptionProbe<T> {
-    fn is_json_option(&self) -> bool {
-        false
-    }
-}
-
-/// Compile-time probe for whether `J` is Neon's
-/// [`Json<T>`](crate::types::extract::Json), for exactly the given `T` (rather
-/// than another type named `Json`, or an alias that changes the payload).
-#[doc(hidden)]
-pub struct IsJsonOfProbe<J: ?Sized, T: ?Sized>(pub PhantomData<J>, pub PhantomData<T>);
-
-#[cfg(feature = "serde")]
-impl<T> IsJsonOfProbe<crate::types::extract::Json<T>, T> {
-    pub fn is_json_of(&self) -> bool {
-        true
-    }
-}
-
-#[doc(hidden)]
-pub trait IsJsonOfFallback {
-    fn is_json_of(&self) -> bool;
-}
-
-impl<J: ?Sized, T: ?Sized> IsJsonOfFallback for &IsJsonOfProbe<J, T> {
-    fn is_json_of(&self) -> bool {
-        false
-    }
-}
-
-/// Compile-time probe for whether `L` is `std::sync::LazyLock<T, _>`, for
-/// exactly the given `T` (an exported `LazyLock` converts through its value).
-#[doc(hidden)]
-pub struct IsLazyLockOfProbe<L: ?Sized, T: ?Sized>(pub PhantomData<L>, pub PhantomData<T>);
-
-impl<T, F> IsLazyLockOfProbe<std::sync::LazyLock<T, F>, T> {
-    pub fn is_lazy_lock_of(&self) -> bool {
-        true
-    }
-}
-
-#[doc(hidden)]
-pub trait IsLazyLockOfFallback {
-    fn is_lazy_lock_of(&self) -> bool;
-}
-
-impl<L: ?Sized, T: ?Sized> IsLazyLockOfFallback for &IsLazyLockOfProbe<L, T> {
-    fn is_lazy_lock_of(&self) -> bool {
-        false
-    }
-}
+pub use neon_typescript::{TsJsonFallback, TsJsonProbe};
 
 // ——— TypeScript metadata ———
 //

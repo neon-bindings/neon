@@ -1077,6 +1077,21 @@ describe("TypeScript declaration generation", () => {
     assert.strictEqual(fromObject, null);
   });
 
+  it("describes aliases with const generic arguments", () => {
+    for (const expected of [
+      "export declare function tsConstResultAlias(): Uint8Array;",
+      "export declare function tsConstOptionAlias(values: unknown): boolean;",
+    ]) {
+      assert.ok(
+        declarations.includes(expected),
+        `Expected ${expected}, got:\n${declarations}`
+      );
+    }
+    assert.deepStrictEqual([...addon.tsConstResultAlias()], [1, 2, 3]);
+    assert.ok(addon.tsConstResultAlias() instanceof Uint8Array);
+    assert.strictEqual(addon.tsConstOptionAlias([1, 2, 3]), true);
+  });
+
   it("doesn't describe a LazyLock alias by its spelling", () => {
     assert.ok(
       declarations.includes(

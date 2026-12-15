@@ -2,7 +2,7 @@
 //!
 //! Rung 2 lets a foreign JSON payload type resolve through ts-rs instead of
 //! degrading to `"unknown"`. These tests exercise the probe directly (the same
-//! call the macros emit: `(&probe).ts_json_of()`), with
+//! call the macros emit: `(&probe).ts_type_of()`), with
 //! `use neon_ts_rs::TsJsonExt as _;` in scope so rung 2 is visible.
 
 // The `(&probe)` borrow mirrors the macro-emitted call shape; it's what makes
@@ -43,10 +43,10 @@ struct Neither;
 fn rung2_resolves_ts_rs_type_through_ts_rs() {
     let probe = TsJsonProbe::<TsRsOnly>(PhantomData);
     // ts-rs renders the type by its name.
-    assert_eq!((&probe).ts_json_of(), "TsRsOnly");
+    assert_eq!((&probe).ts_type_of(), "TsRsOnly");
 
     let mut decls: BTreeMap<String, String> = BTreeMap::new();
-    (&probe).ts_json_collect_of(&mut decls);
+    (&probe).ts_collect_of(&mut decls);
     // The referenced declaration must not vanish.
     assert!(
         decls.contains_key("TsRsOnly"),
@@ -58,16 +58,16 @@ fn rung2_resolves_ts_rs_type_through_ts_rs() {
 fn rung1_outranks_rung2() {
     // `Both` implements both traits; rung 1 (inherent) must win over rung 2.
     let probe = TsJsonProbe::<Both>(PhantomData);
-    assert_eq!((&probe).ts_json_of(), "BothFromRung1");
+    assert_eq!((&probe).ts_type_of(), "BothFromRung1");
 
     // Same for a std type both crates describe: `TsJson` renders `string[]`,
     // while ts-rs would render `Array<string>`.
     let probe = TsJsonProbe::<Vec<String>>(PhantomData);
-    assert_eq!((&probe).ts_json_of(), "string[]");
+    assert_eq!((&probe).ts_type_of(), "string[]");
 }
 
 #[test]
 fn rung3_falls_back_to_unknown() {
     let probe = TsJsonProbe::<Neither>(PhantomData);
-    assert_eq!((&probe).ts_json_of(), "unknown");
+    assert_eq!((&probe).ts_type_of(), "unknown");
 }

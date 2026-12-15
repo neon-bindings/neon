@@ -131,18 +131,18 @@ fn is_compound(ty: &str) -> bool {
 //
 // Usage in macro-generated code:
 //   let __probe = TsJsonProbe::<SomeType>(PhantomData);
-//   (&__probe).ts_json_of()
+//   (&__probe).ts_type_of()
 
 /// Compile-time probe for whether a JSON payload type implements `TsJson`.
 pub struct TsJsonProbe<T: ?Sized>(pub PhantomData<T>);
 
 // Higher priority: inherent method, available only when T: TsJson
 impl<T: TsJson + ?Sized> TsJsonProbe<T> {
-    pub fn ts_json_of(&self) -> Cow<'static, str> {
+    pub fn ts_type_of(&self) -> Cow<'static, str> {
         T::ts_json()
     }
 
-    pub fn ts_json_collect_of(&self, decls: &mut BTreeMap<String, String>) {
+    pub fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
         T::ts_json_collect(decls);
     }
 }
@@ -151,133 +151,16 @@ impl<T: TsJson + ?Sized> TsJsonProbe<T> {
 /// type. Reached via autoref (`(&probe).method()` resolves to `&TsJsonProbe<T>`
 /// first, then falls through to `&&TsJsonProbe<T>`, which matches this impl).
 pub trait TsJsonFallback {
-    fn ts_json_of(&self) -> Cow<'static, str>;
-    fn ts_json_collect_of(&self, decls: &mut BTreeMap<String, String>);
+    fn ts_type_of(&self) -> Cow<'static, str>;
+    fn ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
 }
 
 impl<T: ?Sized> TsJsonFallback for &TsJsonProbe<T> {
-    fn ts_json_of(&self) -> Cow<'static, str> {
+    fn ts_type_of(&self) -> Cow<'static, str> {
         "unknown".into()
     }
 
-    fn ts_json_collect_of(&self, _: &mut BTreeMap<String, String>) {}
-}
-
-// ——— Result probes ———
-//
-// A `Result` returned from an export is control flow: the `Err` is thrown and
-// only the `Ok` value reaches JavaScript. The runtime recognizes it by type, so
-// a `Result` behind an alias (`type ApiResult<T> = Result<T, String>`) is
-// peeled too. The macros can only see the spelling, so they ask these probes.
-
-/// Compile-time probe for whether `T` is a `Result`.
-pub struct IsResultProbe<T: ?Sized>(pub PhantomData<T>);
-
-impl<T, E> IsResultProbe<Result<T, E>> {
-    pub fn is_result(&self) -> bool {
-        true
-    }
-}
-
-/// Fallback for [`IsResultProbe`]: anything else isn't a `Result`.
-pub trait IsResultFallback {
-    fn is_result(&self) -> bool;
-}
-
-impl<T: ?Sized> IsResultFallback for &IsResultProbe<T> {
-    fn is_result(&self) -> bool {
-        false
-    }
-}
-
-/// Compile-time probe for whether `R` is `Result<T, _>`, for exactly the given
-/// `T`. The macros use it to confirm that a type spelled like `Result<T, E>`
-/// really is one with that `Ok` type, not an alias that changes it (`type
-/// Result<T> = std::result::Result<Vec<T>, String>`).
-pub struct IsResultOkProbe<R: ?Sized, T: ?Sized>(pub PhantomData<R>, pub PhantomData<T>);
-
-impl<T, E> IsResultOkProbe<Result<T, E>, T> {
-    pub fn is_result_ok(&self) -> bool {
-        true
-    }
-}
-
-/// Fallback for [`IsResultOkProbe`].
-pub trait IsResultOkFallback {
-    fn is_result_ok(&self) -> bool;
-}
-
-impl<R: ?Sized, T: ?Sized> IsResultOkFallback for &IsResultOkProbe<R, T> {
-    fn is_result_ok(&self) -> bool {
-        false
-    }
-}
-
-/// Compile-time probe for whether `O` is `Option<T>`, for exactly the given `T`
-/// (see [`IsResultOkProbe`]).
-pub struct IsOptionOfProbe<O: ?Sized, T: ?Sized>(pub PhantomData<O>, pub PhantomData<T>);
-
-impl<T> IsOptionOfProbe<Option<T>, T> {
-    pub fn is_option_of(&self) -> bool {
-        true
-    }
-}
-
-/// Fallback for [`IsOptionOfProbe`].
-pub trait IsOptionOfFallback {
-    fn is_option_of(&self) -> bool;
-}
-
-impl<O: ?Sized, T: ?Sized> IsOptionOfFallback for &IsOptionOfProbe<O, T> {
-    fn is_option_of(&self) -> bool {
-        false
-    }
-}
-
-/// Compile-time probe for whether `T` is an `Option`. A JSON `Option` argument
-/// also accepts `undefined` (see `neon`'s `Json` extractor), which the macros
-/// declare; this finds an `Option` behind an alias.
-pub struct IsOptionProbe<T: ?Sized>(pub PhantomData<T>);
-
-impl<T> IsOptionProbe<Option<T>> {
-    pub fn is_option(&self) -> bool {
-        true
-    }
-}
-
-/// Fallback for [`IsOptionProbe`]: anything else isn't an `Option`.
-pub trait IsOptionFallback {
-    fn is_option(&self) -> bool;
-}
-
-impl<T: ?Sized> IsOptionFallback for &IsOptionProbe<T> {
-    fn is_option(&self) -> bool {
-        false
-    }
-}
-
-/// The JSON type of a `Result`'s `Ok` type: the same three rungs as
-/// [`TsJsonProbe`] (`TsJson`, then an adapter, then `unknown`), applied to `T`
-/// in `Result<T, E>`. Used for a returned `Result` the macros can't peel by
-/// name; for anything other than a `Result`, it's `unknown`.
-pub struct TsJsonOkProbe<R: ?Sized>(pub PhantomData<R>);
-
-impl<T: TsJson, E> TsJsonOkProbe<Result<T, E>> {
-    pub fn ts_json_of(&self) -> Cow<'static, str> {
-        T::ts_json()
-    }
-
-    pub fn ts_json_collect_of(&self, decls: &mut BTreeMap<String, String>) {
-        T::ts_json_collect(decls);
-    }
-}
-
-impl<R: ?Sized> TsJsonFallback for &TsJsonOkProbe<R> {
-    fn ts_json_of(&self) -> Cow<'static, str> {
-        "unknown".into()
-    }
-
-    fn ts_json_collect_of(&self, _: &mut BTreeMap<String, String>) {}
+    fn ts_collect_of(&self, _: &mut BTreeMap<String, String>) {}
 }
 
 // ——— Primitive impls ———
@@ -598,8 +481,8 @@ mod tests {
     fn probe_falls_back_to_unknown() {
         struct NoImpl;
         let probe = TsJsonProbe::<NoImpl>(PhantomData);
-        assert_eq!((&probe).ts_json_of(), "unknown");
+        assert_eq!((&probe).ts_type_of(), "unknown");
         let probe = TsJsonProbe::<f64>(PhantomData);
-        assert_eq!((&probe).ts_json_of(), "number");
+        assert_eq!((&probe).ts_type_of(), "number");
     }
 }

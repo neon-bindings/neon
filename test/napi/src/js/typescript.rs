@@ -678,6 +678,26 @@ fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
 
+// Aliases with const generic arguments. In `Result<SIZE>`, `SIZE` is a
+// constant, not a type, so the macro must not use it where a type goes; it
+// describes each type only as written, and lets the compiler resolve it.
+mod const_generic_aliases {
+    type Result<const LENGTH: usize> = std::result::Result<[u8; LENGTH], String>;
+    type Option<const LENGTH: usize> = [u32; LENGTH];
+    const SIZE: usize = 3;
+
+    #[neon::export]
+    fn ts_const_result_alias() -> Result<SIZE> {
+        Ok([1, 2, 3])
+    }
+
+    // A fixed-size array has no JSON shape (`unknown`), but it compiles.
+    #[neon::export(json)]
+    fn ts_const_option_alias(values: Option<SIZE>) -> bool {
+        values[1] == 2
+    }
+}
+
 // Receivers. A primitive receiver arrives boxed, and is unboxed when the
 // boxed object doesn't convert; a nullish one arrives as the global object.
 #[neon::export]

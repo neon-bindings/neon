@@ -414,13 +414,13 @@ pub struct TsJsonProbe<T>(pub PhantomData<T>);
 
 // Rung 1 (most specific): inherent method, available only when T: TsJson.
 impl<T: TsJson> TsJsonProbe<T> {
-    pub fn ts_json_of(&self) -> Cow<'static, str> { T::ts_json() }
+    pub fn ts_type_of(&self) -> Cow<'static, str> { T::ts_json() }
 }
 
 // Rung 3 (fallback): reached via autoref for ALL T.
-pub trait TsJsonFallback { fn ts_json_of(&self) -> Cow<'static, str>; }
+pub trait TsJsonFallback { fn ts_type_of(&self) -> Cow<'static, str>; }
 impl<T> TsJsonFallback for &TsJsonProbe<T> {
-    fn ts_json_of(&self) -> Cow<'static, str> { "unknown".into() }
+    fn ts_type_of(&self) -> Cow<'static, str> { "unknown".into() }
 }
 ```
 
@@ -438,13 +438,13 @@ adapter defines its own trait and implements it for the *bare* probe:
 // In neon-ts-rs. A new, adapter-local trait, so implementing it for a foreign
 // type (TsJsonProbe is defined in neon-typescript) is orphan-legal ("you can
 // always implement your own trait").
-pub trait TsJsonExt { fn ts_json_of(&self) -> Cow<'static, str>; }
+pub trait TsJsonExt { fn ts_type_of(&self) -> Cow<'static, str>; }
 impl<T: ts_rs::TS> TsJsonExt for TsJsonProbe<T> {
-    fn ts_json_of(&self) -> Cow<'static, str> { neon_ts_rs::ts_json::<T>() }
+    fn ts_type_of(&self) -> Cow<'static, str> { neon_ts_rs::ts_json::<T>() }
 }
 ```
 
-The `&`-levels are what order the rungs. The call site is `(&__probe).ts_json_of()`,
+The `&`-levels are what order the rungs. The call site is `(&__probe).ts_type_of()`,
 so the receiver has type `&TsJsonProbe<T>`. Rung 2's method receiver is *also*
 `&TsJsonProbe<T>` (`&self` on `impl … for TsJsonProbe<T>`), the same candidate as
 rung 1's inherent method; since inherent methods outrank trait methods at the same
@@ -456,15 +456,27 @@ The bare probes (`TsFromJsProbe`, `TsIntoJsProbe`, in `neon`) have the same shap
 with **two rungs**: the conversion's shape, then `unknown`. There's no adapter rung,
 because generators only describe serde shapes, which are never what a bare
 conversion produces. Since every bare conversion has a shape, their fallback is only a
-safety net.
+safety net. All three probe families use the same method names (`ts_type_of`,
+`ts_collect_of`), so generated code can call whichever one applies.
 
-**Looking through `Json`.** Rung 2 fires on the foreign type itself:
+**Looking through wrappers: the ladder.** Rung 2 fires on the foreign type itself:
 `Json<Foreign>: ts_rs::TS` is false and unfixable (the orphan rule bars anyone from
-implementing ts-rs's trait for Neon's `Json`). So the macro instantiates the JSON
-probe with the payload `T`, not the `Json<T>` wrapper. This is also why a returned
-`Result` is peeled by the macro rather than by a trait impl: inside a generic impl
-there's nothing to probe — it would need a `T: TsJson` bound, which excludes exactly
-the foreign types rung 2 exists for. The same constraint explains the one known gap:
+implementing ts-rs's trait for Neon's `Json`). So the JSON probe has to be
+instantiated with the payload `T`, not the `Json<T>` wrapper. Likewise, a returned
+`Result` is described by its `Ok` type, a JSON `Option` argument also accepts
+`undefined`, and an exported `LazyLock<T>` converts through `T`. But a macro sees
+only spellings, and a spelling can mislead (`type ApiResult<T> = Result<Vec<T>,
+String>`), or contain pieces that aren't types on their own (`SIZE` in
+`Result<SIZE>`, for a const-generic alias). So the macro doesn't look through
+anything itself. It emits a **ladder**: a chain of autoref-specialized method calls
+that starts from the type exactly as written, `Shape::<R>::new()`, and steps through
+it *by type* (`peel_result`, `bare`, `finish_return`, …), with the compiler
+inferring each step's result, and ends in the probe to call, which is called at the
+export so that rung 2's trait is in scope. The steps, why they're split into
+several stage types, and how to add one are documented for maintainers in the
+`neon::typescript::ladder` module. Peeling can't happen inside a generic helper
+either way: there, a `T: TsJson` bound would exclude exactly the foreign types rung
+2 exists for. The same constraint explains the one known gap:
 a `Json` *nested* inside a bare wrapper (e.g. `Option<Json<IndexMap<…>>>`) is
 described by `impl<T: TsJson> TsFromJs for Json<T>`, which can't consult the adapter,
 so a foreign payload there falls back to `unknown`. Workarounds: wrap the payload in

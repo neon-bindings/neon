@@ -42,7 +42,6 @@
 use std::borrow::Cow;
 use std::cell::{Ref, RefCell, RefMut};
 use std::collections::BTreeMap;
-use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -733,66 +732,16 @@ impl<T: TsJson> TsIntoJs for &Json<T> {
     }
 }
 
-// ——— Bare autoref specialization probes ———
+// ——— Probes and the ladder ———
 //
-// Like `neon_typescript::TsJsonProbe`, but for bare arguments (`TsFromJs`) and
-// bare returns (`TsIntoJs`). There's no adapter rung: generators only describe
-// serde shapes, which are never what a bare conversion produces. Every bare
-// conversion should have a shape, so the `unknown` fallback is a safety net.
+// How the macros turn each argument and return type into a TypeScript type,
+// at the export, is in `ladder`.
 
 #[doc(hidden)]
-pub struct TsFromJsProbe<T: ?Sized>(pub PhantomData<T>);
-
-impl<T: TsFromJs + ?Sized> TsFromJsProbe<T> {
-    pub fn ts_from_js_of(&self) -> Cow<'static, str> {
-        T::ts_from_js()
-    }
-
-    pub fn ts_from_js_collect_of(&self, decls: &mut BTreeMap<String, String>) {
-        T::ts_from_js_collect(decls);
-    }
-}
+pub mod ladder;
 
 #[doc(hidden)]
-pub trait TsFromJsFallback {
-    fn ts_from_js_of(&self) -> Cow<'static, str>;
-    fn ts_from_js_collect_of(&self, decls: &mut BTreeMap<String, String>);
-}
-
-impl<T: ?Sized> TsFromJsFallback for &TsFromJsProbe<T> {
-    fn ts_from_js_of(&self) -> Cow<'static, str> {
-        "unknown".into()
-    }
-
-    fn ts_from_js_collect_of(&self, _: &mut BTreeMap<String, String>) {}
-}
-
-#[doc(hidden)]
-pub struct TsIntoJsProbe<T: ?Sized>(pub PhantomData<T>);
-
-impl<T: TsIntoJs + ?Sized> TsIntoJsProbe<T> {
-    pub fn ts_into_js_of(&self) -> Cow<'static, str> {
-        T::ts_into_js()
-    }
-
-    pub fn ts_into_js_collect_of(&self, decls: &mut BTreeMap<String, String>) {
-        T::ts_into_js_collect(decls);
-    }
-}
-
-#[doc(hidden)]
-pub trait TsIntoJsFallback {
-    fn ts_into_js_of(&self) -> Cow<'static, str>;
-    fn ts_into_js_collect_of(&self, decls: &mut BTreeMap<String, String>);
-}
-
-impl<T: ?Sized> TsIntoJsFallback for &TsIntoJsProbe<T> {
-    fn ts_into_js_of(&self) -> Cow<'static, str> {
-        "unknown".into()
-    }
-
-    fn ts_into_js_collect_of(&self, _: &mut BTreeMap<String, String>) {}
-}
+pub use self::ladder::{TsFromJsFallback, TsFromJsProbe, TsIntoJsFallback, TsIntoJsProbe};
 
 // ——— Generation ———
 
@@ -2251,10 +2200,11 @@ mod tests {
     #[allow(clippy::needless_borrow)]
     #[test]
     fn bare_probe_falls_back_to_unknown() {
+        use std::marker::PhantomData;
         struct NoImpl;
         let probe = TsIntoJsProbe::<NoImpl>(PhantomData);
-        assert_eq!((&probe).ts_into_js_of(), "unknown");
+        assert_eq!((&probe).ts_type_of(), "unknown");
         let probe = TsIntoJsProbe::<Option<f64>>(PhantomData);
-        assert_eq!((&probe).ts_into_js_of(), "number | undefined");
+        assert_eq!((&probe).ts_type_of(), "number | undefined");
     }
 }
