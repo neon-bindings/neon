@@ -25,10 +25,12 @@
 //! not be a compile error: they're declared `unknown`.
 //!
 //! So the macros don't decide. For each argument and return type, they emit a
-//! small expression (the *ladder*) that names only the type exactly as the
-//! user wrote it, and let the compiler resolve it when it type-checks the
-//! export, where the type is concrete. The rest of this documentation explains
-//! the two techniques the ladder is built from, and how it's organized.
+//! small expression, a *dispatch chain*: a sequence of method calls, each of
+//! which looks at one level of the type and decides what to do with it. It
+//! names only the type exactly as the user wrote it, and lets the compiler
+//! resolve each call when it type-checks the export, where the type is
+//! concrete. The rest of this documentation explains the two techniques the
+//! chain is built from, and how it's organized.
 //!
 //! # Technique 1: autoref specialization
 //!
@@ -66,14 +68,20 @@
 //! for the second to be found, which is why the generated code `use`s each
 //! fallback trait as `_`.)
 //!
+//! The candidates for one call form a *ladder*: its *rungs* are the impls,
+//! ordered by how many autorefs their receiver needs, and the compiler goes
+//! down from the most specific rung until one applies. A ladder can have more
+//! than two rungs: the JSON probe has three (below). Every step of the
+//! dispatch chain, and every probe, is a ladder.
+//!
 //! An impl can also match a type's *shape* instead of a bound:
 //! `impl<T, E> Probe<Result<T, E>> { ... }` applies only when the type is a
 //! `Result`, whatever it's called in the source.
 //!
 //! The catch: this only works where the type is concrete. Inside a generic
 //! `fn f<T>()`, rustc doesn't know whether `T: Trait`, and picks the fallback.
-//! That's why the ladder is generated at every export, and never wrapped in a
-//! generic helper function.
+//! That's why the dispatch chain is generated at every export, and never
+//! wrapped in a generic helper function.
 //!
 //! # Technique 2: carrying a type through method calls
 //!
@@ -87,13 +95,13 @@
 //!
 //! `(&Shape::<ApiResult<f64>>::new()).peel_result()` has type
 //! `Shape<Vec<f64>>`: rustc worked out the `Ok` type from the alias, and the
-//! macro never had to write it. This is what lets the ladder look through
-//! wrappers by type rather than by spelling.
+//! macro never had to write it. This is what lets the dispatch chain look
+//! through wrappers by type rather than by spelling.
 //!
-//! # The ladder
+//! # The dispatch chain
 //!
 //! Each step is a method on a zero-sized type that carries a Rust type as a
-//! parameter, with autoref specialization choosing what it does. The last step
+//! parameter, and is a ladder: autoref specialization chooses what it does. The last step
 //! returns a *probe*, which turns a type into TypeScript, and a suffix to
 //! append (`" | undefined"`, say). For a bare return of type `R`:
 //!
@@ -130,7 +138,7 @@
 //! (A class's static property is like an exported value without
 //! `peel_lazy_lock`. A JSON value isn't `peel_result`ed: serialized as data, a
 //! `Result` is `{ "Ok": ... }`. A reference argument, `&Class`, is described
-//! by its referent, which the macro peels by spelling before the ladder starts;
+//! by its referent, which the macro peels by spelling before the chain starts;
 //! that's safe, because a reference's referent is always a complete type.)
 //!
 //! ## Why there are several stage types
@@ -148,16 +156,18 @@
 //!
 //! ## Probes: the last step
 //!
-//! A probe is the same trick, choosing how to describe the type:
+//! A probe is a ladder too, whose rungs choose how to describe the type:
 //!
-//! - [`TsJsonProbe<T>`](neon_typescript::TsJsonProbe), for JSON: `T: TsJson`,
-//!   then a type provider's adapter trait (such as `neon_ts_rs::TsJsonExt`,
-//!   which the user imports), then `unknown`.
-//! - [`TsFromJsProbe<T>`], for bare arguments: `T: TsFromJs`, then `unknown`.
-//! - [`TsIntoJsProbe<T>`], for bare returns: `T: TsIntoJs`, then `unknown`.
+//! - [`TsJsonProbe<T>`](neon_typescript::TsJsonProbe), for JSON, has three
+//!   rungs: `T: TsJson`, then a type provider's adapter trait (such as
+//!   `neon_ts_rs::TsJsonExt`, which the user imports), then `unknown`.
+//! - [`TsFromJsProbe<T>`], for bare arguments, has two: `T: TsFromJs`, then
+//!   `unknown`.
+//! - [`TsIntoJsProbe<T>`], for bare returns, has two: `T: TsIntoJs`, then
+//!   `unknown`.
 //!
 //! All three use the same method names, `ts_type_of` and `ts_collect_of`, so
-//! the generated code can call whichever probe the ladder chose without
+//! the generated code can call whichever probe the chain chose without
 //! knowing which it is.
 //!
 //! `TsJsonProbe` lives in `neon-typescript`, not here, so that an adapter crate
@@ -253,7 +263,7 @@ impl<T: ?Sized> TsIntoJsFallback for &TsIntoJsProbe<T> {
 }
 
 /// A probe and the suffix to append to its type (`" | undefined"`, say): what
-/// the ladder's last step returns.
+/// the dispatch chain's last step returns.
 type Described<Probe> = (Probe, &'static str);
 
 /// The suffix of a JSON `Option` argument, which also accepts `undefined`
@@ -264,9 +274,9 @@ const OPTION_ARGUMENT: &str = " | null | undefined";
 #[cfg(feature = "serde")]
 const OPTION_RETURN: &str = " | undefined";
 
-// ——— Shape: the start of every ladder ———
+// ——— Shape: the start of every dispatch chain ———
 
-/// The type the ladder starts from, exactly as the user wrote it, carried as a
+/// The type a dispatch chain starts from, exactly as the user wrote it, carried as a
 /// type parameter.
 #[doc(hidden)]
 pub struct Shape<T: ?Sized>(PhantomData<T>);

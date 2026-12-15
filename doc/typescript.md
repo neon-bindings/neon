@@ -459,7 +459,7 @@ conversion produces. Since every bare conversion has a shape, their fallback is 
 safety net. All three probe families use the same method names (`ts_type_of`,
 `ts_collect_of`), so generated code can call whichever one applies.
 
-**Looking through wrappers: the ladder.** Rung 2 fires on the foreign type itself:
+**Looking through wrappers: the dispatch chain.** Rung 2 fires on the foreign type itself:
 `Json<Foreign>: ts_rs::TS` is false and unfixable (the orphan rule bars anyone from
 implementing ts-rs's trait for Neon's `Json`). So the JSON probe has to be
 instantiated with the payload `T`, not the `Json<T>` wrapper. Likewise, a returned
@@ -468,13 +468,15 @@ instantiated with the payload `T`, not the `Json<T>` wrapper. Likewise, a return
 only spellings, and a spelling can mislead (`type ApiResult<T> = Result<Vec<T>,
 String>`), or contain pieces that aren't types on their own (`SIZE` in
 `Result<SIZE>`, for a const-generic alias). So the macro doesn't look through
-anything itself. It emits a **ladder**: a chain of autoref-specialized method calls
+anything itself. It emits a **dispatch chain**: a sequence of method calls
 that starts from the type exactly as written, `Shape::<R>::new()`, and steps through
 it *by type* (`peel_result`, `bare`, `finish_return`, …), with the compiler
-inferring each step's result, and ends in the probe to call, which is called at the
+inferring each step's result. Each step is itself a small ladder, with a rung for
+the wrapper it looks through and a fallback rung that passes anything else along.
+The chain ends in the probe to call, which is called at the
 export so that rung 2's trait is in scope. The steps, why they're split into
 several stage types, and how to add one are documented for maintainers in the
-`neon::typescript::ladder` module. Peeling can't happen inside a generic helper
+`neon::typescript::dispatch` module. Peeling can't happen inside a generic helper
 either way: there, a `T: TsJson` bound would exclude exactly the foreign types rung
 2 exists for. The same constraint explains the one known gap:
 a `Json` *nested* inside a bare wrapper (e.g. `Option<Json<IndexMap<…>>>`) is

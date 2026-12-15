@@ -732,16 +732,16 @@ impl<T: TsJson> TsIntoJs for &Json<T> {
     }
 }
 
-// ——— Probes and the ladder ———
+// ——— Probes and dispatch ———
 //
 // How the macros turn each argument and return type into a TypeScript type,
-// at the export, is in `ladder`.
+// at the export, is in `dispatch`.
 
 #[doc(hidden)]
-pub mod ladder;
+pub mod dispatch;
 
 #[doc(hidden)]
-pub use self::ladder::{TsFromJsFallback, TsFromJsProbe, TsIntoJsFallback, TsIntoJsProbe};
+pub use self::dispatch::{TsFromJsFallback, TsFromJsProbe, TsIntoJsFallback, TsIntoJsProbe};
 
 // ——— Generation ———
 

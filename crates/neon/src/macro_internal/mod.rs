@@ -66,14 +66,14 @@ macro_rules! __neon_typescript_metadata {
 #[doc(hidden)]
 pub use crate::__neon_typescript_metadata as typescript_metadata;
 
-// ——— TypeScript ladder ———
+// ——— TypeScript dispatch ———
 //
-// The macros describe each argument and return type with a ladder of method
-// calls, starting from `Shape` and ending in a probe, which the compiler
-// resolves at the export. See `neon::typescript::ladder` for how it works.
+// The macros describe each argument and return type with a dispatch chain of
+// method calls, starting from `Shape` and ending in a probe, which the compiler
+// resolves at the export. See `neon::typescript::dispatch` for how it works.
 #[cfg(feature = "typescript")]
 pub use crate::typescript::{
-    ladder::{prelude as ladder_prelude, Shape},
+    dispatch::{prelude as dispatch_prelude, Shape},
     TsFromJs, TsFromJsFallback, TsFromJsProbe, TsIntoJs, TsIntoJsFallback, TsIntoJsProbe,
 };
 #[cfg(feature = "typescript")]

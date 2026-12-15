@@ -9,11 +9,12 @@
 //! - **Bare return**: the value `TryIntoJs` produces, via `TsIntoJs`.
 //!
 //! The macro can't tell which applies from a type's spelling (a `Result` or
-//! `Json` may be behind an alias), so it doesn't decide: it emits a *ladder*,
-//! a chain of method calls on the type as written, which the compiler resolves
-//! at the export, ending in a probe that falls back to `unknown` instead of
-//! failing to compile. How the ladder works is documented in
-//! `neon::typescript::ladder`; this module only chooses each position's steps.
+//! `Json` may be behind an alias), so it doesn't decide: it emits a *dispatch
+//! chain*, a sequence of method calls on the type as written, which the
+//! compiler resolves at the export, ending in a probe that falls back to
+//! `unknown` instead of failing to compile. How it works is documented in
+//! `neon::typescript::dispatch`; this module only chooses each position's
+//! steps.
 
 use proc_macro2::TokenStream;
 
@@ -127,7 +128,8 @@ fn describe(ty: &syn::Type, json: bool, position: Position, peel: Peel) -> TsTok
         _ => ty,
     };
 
-    // The ladder's steps for this position (see `neon::typescript::ladder`).
+    // The dispatch chain's steps for this position (see
+    // `neon::typescript::dispatch`).
     let mut steps: Vec<&str> = Vec::new();
     if let Peel::Global = peel {
         steps.push("peel_lazy_lock");
@@ -145,14 +147,15 @@ fn describe(ty: &syn::Type, json: bool, position: Position, peel: Peel) -> TsTok
         (false, Position::Return) => steps.extend(["bare", "finish_return"]),
     }
 
-    ladder(&ty, &steps)
+    dispatch_chain(&ty, &steps)
 }
 
-/// Tokens running the ladder `steps` on `ty`, then the probe they end in.
+/// Tokens running the dispatch chain `steps` on `ty`, then the probe they end
+/// in.
 ///
 /// Every step is an autoref-specialized method call, `(&stage).step()`, so the
 /// chain names only `ty` itself; each step's result type is inferred.
-fn ladder(ty: &syn::Type, steps: &[&str]) -> TsTokens {
+fn dispatch_chain(ty: &syn::Type, steps: &[&str]) -> TsTokens {
     let mut chain = quote::quote!(neon::macro_internal::Shape::<#ty>::new());
     for step in steps {
         let step = syn::Ident::new(step, proc_macro2::Span::call_site());
@@ -160,7 +163,7 @@ fn ladder(ty: &syn::Type, steps: &[&str]) -> TsTokens {
     }
     (
         quote::quote!(|| {
-            use neon::macro_internal::ladder_prelude::*;
+            use neon::macro_internal::dispatch_prelude::*;
             let (__probe, __suffix) = #chain;
             let __ts: std::borrow::Cow<'static, str> = (&__probe).ts_type_of();
             if __suffix.is_empty() {
@@ -170,7 +173,7 @@ fn ladder(ty: &syn::Type, steps: &[&str]) -> TsTokens {
             }
         }),
         quote::quote!(|decls| {
-            use neon::macro_internal::ladder_prelude::*;
+            use neon::macro_internal::dispatch_prelude::*;
             let (__probe, _) = #chain;
             (&__probe).ts_collect_of(decls)
         }),
