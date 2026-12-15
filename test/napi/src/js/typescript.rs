@@ -684,8 +684,32 @@ fn ts_make_error_like() -> ErrorLike {
 mod stray_trait {
     use std::borrow::Cow;
 
+    // Methods named like the dispatch chain's steps, unprefixed, and like its
+    // probes: if any step or probe weren't prefixed, it would be shadowed
+    // here, breaking the build (a step) or the declarations (a probe).
     #[allow(dead_code)]
     pub trait Stray {
+        fn peel_result(&self) -> &'static str {
+            "STRAY"
+        }
+        fn peel_lazy_lock(&self) -> &'static str {
+            "STRAY"
+        }
+        fn json_param(&self) -> &'static str {
+            "STRAY"
+        }
+        fn json_return(&self) -> &'static str {
+            "STRAY"
+        }
+        fn bare(&self) -> &'static str {
+            "STRAY"
+        }
+        fn finish_param(&self) -> &'static str {
+            "STRAY"
+        }
+        fn finish_return(&self) -> &'static str {
+            "STRAY"
+        }
         fn ts_type_of(&self) -> Cow<'static, str> {
             "STRAY".into()
         }
@@ -711,6 +735,24 @@ mod stray_trait {
     fn ts_stray_trait_number(n: f64) -> f64 {
         n
     }
+
+    // Every position: bare and JSON arguments and returns, a `Result` return,
+    // a `LazyLock`, and an `Option<Json<_>>`.
+    #[neon::export]
+    fn ts_stray_trait_bare(
+        a: Option<f64>,
+        b: Option<neon::types::extract::Json<f64>>,
+    ) -> Result<f64, neon::types::extract::Error> {
+        Ok(a.unwrap_or(0.0) + b.map_or(0.0, |b| b.0))
+    }
+
+    #[neon::export(json)]
+    fn ts_stray_trait_json(values: Option<Vec<f64>>) -> Result<Vec<f64>, String> {
+        Ok(values.unwrap_or_default())
+    }
+
+    #[neon::export]
+    static TS_STRAY_TRAIT_LAZY: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| 1.0);
 }
 
 // Aliases with const generic arguments. In `Result<SIZE>`, `SIZE` is a

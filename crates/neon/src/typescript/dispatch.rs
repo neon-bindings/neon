@@ -89,11 +89,11 @@
 //!
 //! ```ignore
 //! impl<T, E> Shape<Result<T, E>> {
-//!     fn peel_result(&self) -> Shape<T> { Shape::new() }
+//!     fn neon_ts_peel_result(&self) -> Shape<T> { Shape::new() }
 //! }
 //! ```
 //!
-//! `(&Shape::<ApiResult<f64>>::new()).peel_result()` has type
+//! `(&Shape::<ApiResult<f64>>::new()).neon_ts_peel_result()` has type
 //! `Shape<Vec<f64>>`: rustc worked out the `Ok` type from the alias, and the
 //! macro never had to write it. This is what lets the dispatch chain look
 //! through wrappers by type rather than by spelling.
@@ -106,37 +106,37 @@
 //! append (`" | undefined"`, say). For a bare return of type `R`:
 //!
 //! ```ignore
-//! let (probe, suffix) = (&(&(&Shape::<R>::new()).peel_result()).bare()).finish_return();
+//! let (probe, suffix) = (&(&(&Shape::<R>::new()).neon_ts_peel_result()).neon_ts_bare()).neon_ts_finish_return();
 //! let ts = (&probe).neon_ts_type_of();
 //! ```
 //!
 //! For `R = Result<Json<User>, String>`:
 //!
-//! 1. `peel_result`: the impl for `Shape<Result<T, E>>` matches, giving
+//! 1. `neon_ts_peel_result`: the impl for `Shape<Result<T, E>>` matches, giving
 //!    `Shape<Json<User>>`.
-//! 2. `bare`: the impl for `Shape<Json<P>>` matches, giving `JsonStage<User>`.
-//! 3. `finish_return`: gives `(TsJsonProbe<User>, "")`.
+//! 2. `neon_ts_bare`: the impl for `Shape<Json<P>>` matches, giving `JsonStage<User>`.
+//! 3. `neon_ts_finish_return`: gives `(TsJsonProbe<User>, "")`.
 //! 4. `neon_ts_type_of`: `User`'s JSON shape, through `TsJson`, or a type
 //!    provider's adapter (see below), or `unknown`.
 //!
 //! For `R = f64`, no specific impl matches at the first two steps, so their
 //! fallbacks pass the type through unchanged (`Shape<f64>`, then
-//! `BareStage<f64>`), and `finish_return` gives `(TsIntoJsProbe<f64>, "")`:
+//! `BareStage<f64>`), and `neon_ts_finish_return` gives `(TsIntoJsProbe<f64>, "")`:
 //! `number`.
 //!
 //! Each position uses its own sequence of steps:
 //!
 //! | Position | Steps |
 //! |---|---|
-//! | bare argument | `bare`, `finish_param` |
-//! | bare return | `peel_result`, `bare`, `finish_return` |
-//! | JSON argument | `json_param` |
-//! | JSON return | `peel_result`, `json_return` |
-//! | exported `const`/`static` (bare) | `peel_lazy_lock`, `peel_result`, `bare`, `finish_return` |
-//! | exported `const`/`static` (JSON) | `peel_lazy_lock`, `json_return` |
+//! | bare argument | `neon_ts_bare`, `neon_ts_finish_param` |
+//! | bare return | `neon_ts_peel_result`, `neon_ts_bare`, `neon_ts_finish_return` |
+//! | JSON argument | `neon_ts_json_param` |
+//! | JSON return | `neon_ts_peel_result`, `neon_ts_json_return` |
+//! | exported `const`/`static` (bare) | `neon_ts_peel_lazy_lock`, `neon_ts_peel_result`, `neon_ts_bare`, `neon_ts_finish_return` |
+//! | exported `const`/`static` (JSON) | `neon_ts_peel_lazy_lock`, `neon_ts_json_return` |
 //!
 //! (A class's static property is like an exported value without
-//! `peel_lazy_lock`. A JSON value isn't `peel_result`ed: serialized as data, a
+//! `neon_ts_peel_lazy_lock`. A JSON value isn't `neon_ts_peel_result`ed: serialized as data, a
 //! `Result` is `{ "Ok": ... }`. A reference argument, `&Class`, is described
 //! by its referent, which the macro peels by spelling before the chain starts;
 //! that's safe, because a reference's referent is always a complete type.)
@@ -145,11 +145,11 @@
 //!
 //! Rust doesn't allow two inherent impls to define the same method for types
 //! that could overlap. `impl<P> Shape<Json<P>>` and `impl<Q> Shape<Json<Option<Q>>>`
-//! both match `Shape<Json<Option<u32>>>`, so they can't both define `bare`.
+//! both match `Shape<Json<Option<u32>>>`, so they can't both define `neon_ts_bare`.
 //! So a look-through that depends on two levels of a type is split into
-//! steps, one level each: `bare` looks only at the outer wrapper (`Json`,
+//! steps, one level each: `neon_ts_bare` looks only at the outer wrapper (`Json`,
 //! `Option`, or neither) and returns a different *stage type* for each
-//! (`JsonStage`, `OptionStage`, `BareStage`), and that stage's `finish_*`
+//! (`JsonStage`, `OptionStage`, `BareStage`), and that stage's `neon_ts_finish_*`
 //! method looks at the next level (is the `Json`'s payload an `Option`? is the
 //! `Option`'s payload a `Json`?). Since each stage is its own type, its impls
 //! can't overlap with another stage's.
@@ -170,12 +170,19 @@
 //! `neon_ts_collect_of`, so the generated code can call whichever probe the
 //! chain chose without knowing which it is.
 //!
-//! The names are prefixed because method resolution has no notion of which
-//! trait was *meant*: any trait in scope at the export with a method of the
-//! same name, implemented for every type (or for the probe's type), would be
-//! found before the fallback rung, and its result would end up in the
-//! declarations. A generic name like `ts_type_of` is too easy for an unrelated
-//! trait to share.
+//! ## Why every method is prefixed `neon_ts_`
+//!
+//! Every step of the chain, not just the probe, is an unqualified method call,
+//! and method resolution has no notion of which trait was *meant*. Any trait in
+//! scope at the export with a method of the same name, implemented for every
+//! type (a blanket `impl<T: ?Sized> Describe for T`, say), is found before a
+//! step's fallback rung, which is one autoref further away. At a probe, its
+//! result would end up in the declarations. At an earlier step, the next step
+//! would be called on whatever it returned, and the export would fail to
+//! compile, but only with the `typescript` feature on. Names like `bare` or
+//! `ts_type_of` are too easy for an unrelated trait to share, so every step and
+//! probe method is prefixed `neon_ts_`. (`Shape::<T>::new()` is a path call,
+//! not a method lookup, so it can't be shadowed this way.)
 //!
 //! `TsJsonProbe` lives in `neon-typescript`, not here, so that an adapter crate
 //! can implement its own trait for it (the orphan rule allows implementing
@@ -190,7 +197,7 @@
 //!    shape it looks through, and a fallback trait implemented for `&Stage<T>`
 //!    that applies to every other type. Every step must have a fallback: the
 //!    generated code has to compile for every type, whatever it turns out to
-//!    be.
+//!    be. Name it with the `neon_ts_` prefix (see above).
 //! 2. If it needs a new two-level look-through, give it its own stage type
 //!    (see above), so its impls can't overlap with another stage's.
 //! 3. Re-export the fallback trait in [`prelude`], which the generated code
@@ -300,11 +307,11 @@ impl<T: ?Sized> Default for Shape<T> {
     }
 }
 
-// `peel_result`: a returned `Result` is control flow, so only its `Ok` type is
+// `neon_ts_peel_result`: a returned `Result` is control flow, so only its `Ok` type is
 // described. Anything else passes through.
 
 impl<T, E> Shape<Result<T, E>> {
-    pub fn peel_result(&self) -> Shape<T> {
+    pub fn neon_ts_peel_result(&self) -> Shape<T> {
         Shape::new()
     }
 }
@@ -312,21 +319,21 @@ impl<T, E> Shape<Result<T, E>> {
 #[doc(hidden)]
 pub trait PeelResultFallback {
     type Unchanged: ?Sized;
-    fn peel_result(&self) -> Shape<Self::Unchanged>;
+    fn neon_ts_peel_result(&self) -> Shape<Self::Unchanged>;
 }
 
 impl<T: ?Sized> PeelResultFallback for &Shape<T> {
     type Unchanged = T;
-    fn peel_result(&self) -> Shape<T> {
+    fn neon_ts_peel_result(&self) -> Shape<T> {
         Shape::new()
     }
 }
 
-// `peel_lazy_lock`: an exported `LazyLock<T>` converts through the `T` it
+// `neon_ts_peel_lazy_lock`: an exported `LazyLock<T>` converts through the `T` it
 // holds. Anything else passes through.
 
 impl<T, F> Shape<std::sync::LazyLock<T, F>> {
-    pub fn peel_lazy_lock(&self) -> Shape<T> {
+    pub fn neon_ts_peel_lazy_lock(&self) -> Shape<T> {
         Shape::new()
     }
 }
@@ -334,23 +341,23 @@ impl<T, F> Shape<std::sync::LazyLock<T, F>> {
 #[doc(hidden)]
 pub trait PeelLazyLockFallback {
     type Unchanged: ?Sized;
-    fn peel_lazy_lock(&self) -> Shape<Self::Unchanged>;
+    fn neon_ts_peel_lazy_lock(&self) -> Shape<Self::Unchanged>;
 }
 
 impl<T: ?Sized> PeelLazyLockFallback for &Shape<T> {
     type Unchanged = T;
-    fn peel_lazy_lock(&self) -> Shape<T> {
+    fn neon_ts_peel_lazy_lock(&self) -> Shape<T> {
         Shape::new()
     }
 }
 
-// `json_param`: a JSON argument is described by its JSON shape, and a JSON
+// `neon_ts_json_param`: a JSON argument is described by its JSON shape, and a JSON
 // `Option<T>` argument also accepts `undefined`, so it's `T`'s shape with
 // `| null | undefined` (which renders as an optional parameter, `x?: T | null`,
 // when it's trailing).
 
 impl<T> Shape<Option<T>> {
-    pub fn json_param(&self) -> Described<TsJsonProbe<T>> {
+    pub fn neon_ts_json_param(&self) -> Described<TsJsonProbe<T>> {
         (TsJsonProbe(PhantomData), OPTION_ARGUMENT)
     }
 }
@@ -358,29 +365,29 @@ impl<T> Shape<Option<T>> {
 #[doc(hidden)]
 pub trait JsonParamFallback {
     type Whole: ?Sized;
-    fn json_param(&self) -> Described<TsJsonProbe<Self::Whole>>;
+    fn neon_ts_json_param(&self) -> Described<TsJsonProbe<Self::Whole>>;
 }
 
 impl<T: ?Sized> JsonParamFallback for &Shape<T> {
     type Whole = T;
-    fn json_param(&self) -> Described<TsJsonProbe<T>> {
+    fn neon_ts_json_param(&self) -> Described<TsJsonProbe<T>> {
         (TsJsonProbe(PhantomData), "")
     }
 }
 
-// `json_return`: a JSON return is described by its JSON shape. No look-through,
+// `neon_ts_json_return`: a JSON return is described by its JSON shape. No look-through,
 // so no fallback: it applies to every type.
 
 impl<T: ?Sized> Shape<T> {
-    pub fn json_return(&self) -> Described<TsJsonProbe<T>> {
+    pub fn neon_ts_json_return(&self) -> Described<TsJsonProbe<T>> {
         (TsJsonProbe(PhantomData), "")
     }
 }
 
-// `bare`: a bare conversion looks through an outer `Json<P>` (described by
+// `neon_ts_bare`: a bare conversion looks through an outer `Json<P>` (described by
 // `P`'s JSON shape, so a type provider's adapter can describe `P`) or
 // `Option<X>` (in case `X` is a `Json`). Each gives its own stage, whose
-// `finish_param` or `finish_return` looks at the next level.
+// `neon_ts_finish_param` or `neon_ts_finish_return` looks at the next level.
 
 /// A bare `Json<P>`: described by `P`'s JSON shape.
 #[doc(hidden)]
@@ -397,13 +404,13 @@ pub struct BareStage<W: ?Sized>(PhantomData<W>);
 
 #[cfg(feature = "serde")]
 impl<P> Shape<crate::types::extract::Json<P>> {
-    pub fn bare(&self) -> JsonStage<P> {
+    pub fn neon_ts_bare(&self) -> JsonStage<P> {
         JsonStage(PhantomData)
     }
 }
 
 impl<X> Shape<Option<X>> {
-    pub fn bare(&self) -> OptionStage<X> {
+    pub fn neon_ts_bare(&self) -> OptionStage<X> {
         OptionStage(PhantomData)
     }
 }
@@ -411,12 +418,12 @@ impl<X> Shape<Option<X>> {
 #[doc(hidden)]
 pub trait BareFallback {
     type Whole: ?Sized;
-    fn bare(&self) -> BareStage<Self::Whole>;
+    fn neon_ts_bare(&self) -> BareStage<Self::Whole>;
 }
 
 impl<T: ?Sized> BareFallback for &Shape<T> {
     type Whole = T;
-    fn bare(&self) -> BareStage<T> {
+    fn neon_ts_bare(&self) -> BareStage<T> {
         BareStage(PhantomData)
     }
 }
@@ -425,7 +432,7 @@ impl<T: ?Sized> BareFallback for &Shape<T> {
 // like a JSON `Option` argument.
 
 impl<Q> JsonStage<Option<Q>> {
-    pub fn finish_param(&self) -> Described<TsJsonProbe<Q>> {
+    pub fn neon_ts_finish_param(&self) -> Described<TsJsonProbe<Q>> {
         (TsJsonProbe(PhantomData), OPTION_ARGUMENT)
     }
 }
@@ -433,18 +440,18 @@ impl<Q> JsonStage<Option<Q>> {
 #[doc(hidden)]
 pub trait JsonStageFallback {
     type Payload: ?Sized;
-    fn finish_param(&self) -> Described<TsJsonProbe<Self::Payload>>;
+    fn neon_ts_finish_param(&self) -> Described<TsJsonProbe<Self::Payload>>;
 }
 
 impl<P: ?Sized> JsonStageFallback for &JsonStage<P> {
     type Payload = P;
-    fn finish_param(&self) -> Described<TsJsonProbe<P>> {
+    fn neon_ts_finish_param(&self) -> Described<TsJsonProbe<P>> {
         (TsJsonProbe(PhantomData), "")
     }
 }
 
 impl<P: ?Sized> JsonStage<P> {
-    pub fn finish_return(&self) -> Described<TsJsonProbe<P>> {
+    pub fn neon_ts_finish_return(&self) -> Described<TsJsonProbe<P>> {
         (TsJsonProbe(PhantomData), "")
     }
 }
@@ -456,11 +463,11 @@ impl<P: ?Sized> JsonStage<P> {
 
 #[cfg(feature = "serde")]
 impl<P> OptionStage<crate::types::extract::Json<P>> {
-    pub fn finish_param(&self) -> Described<TsJsonProbe<P>> {
+    pub fn neon_ts_finish_param(&self) -> Described<TsJsonProbe<P>> {
         (TsJsonProbe(PhantomData), OPTION_ARGUMENT)
     }
 
-    pub fn finish_return(&self) -> Described<TsJsonProbe<P>> {
+    pub fn neon_ts_finish_return(&self) -> Described<TsJsonProbe<P>> {
         (TsJsonProbe(PhantomData), OPTION_RETURN)
     }
 }
@@ -468,17 +475,17 @@ impl<P> OptionStage<crate::types::extract::Json<P>> {
 #[doc(hidden)]
 pub trait OptionStageFallback {
     type Payload;
-    fn finish_param(&self) -> Described<TsFromJsProbe<Option<Self::Payload>>>;
-    fn finish_return(&self) -> Described<TsIntoJsProbe<Option<Self::Payload>>>;
+    fn neon_ts_finish_param(&self) -> Described<TsFromJsProbe<Option<Self::Payload>>>;
+    fn neon_ts_finish_return(&self) -> Described<TsIntoJsProbe<Option<Self::Payload>>>;
 }
 
 impl<X> OptionStageFallback for &OptionStage<X> {
     type Payload = X;
-    fn finish_param(&self) -> Described<TsFromJsProbe<Option<X>>> {
+    fn neon_ts_finish_param(&self) -> Described<TsFromJsProbe<Option<X>>> {
         (TsFromJsProbe(PhantomData), "")
     }
 
-    fn finish_return(&self) -> Described<TsIntoJsProbe<Option<X>>> {
+    fn neon_ts_finish_return(&self) -> Described<TsIntoJsProbe<Option<X>>> {
         (TsIntoJsProbe(PhantomData), "")
     }
 }
@@ -486,11 +493,11 @@ impl<X> OptionStageFallback for &OptionStage<X> {
 // `BareStage<W>`: the bare conversion. No look-through, so no fallback.
 
 impl<W: ?Sized> BareStage<W> {
-    pub fn finish_param(&self) -> Described<TsFromJsProbe<W>> {
+    pub fn neon_ts_finish_param(&self) -> Described<TsFromJsProbe<W>> {
         (TsFromJsProbe(PhantomData), "")
     }
 
-    pub fn finish_return(&self) -> Described<TsIntoJsProbe<W>> {
+    pub fn neon_ts_finish_return(&self) -> Described<TsIntoJsProbe<W>> {
         (TsIntoJsProbe(PhantomData), "")
     }
 }
@@ -518,7 +525,8 @@ mod tests {
     /// Run the steps for a bare return, as the generated code does.
     macro_rules! bare_return {
         ($ty:ty) => {{
-            let (probe, suffix) = (&(&(&Shape::<$ty>::new()).peel_result()).bare()).finish_return();
+            let (probe, suffix) = (&(&(&Shape::<$ty>::new()).neon_ts_peel_result()).neon_ts_bare())
+                .neon_ts_finish_return();
             format!("{}{}", (&probe).neon_ts_type_of(), suffix)
         }};
     }
@@ -542,12 +550,12 @@ mod tests {
 
     #[test]
     fn options() {
-        let (probe, suffix) = (&Shape::<Option<f64>>::new()).json_param();
+        let (probe, suffix) = (&Shape::<Option<f64>>::new()).neon_ts_json_param();
         assert_eq!(
             format!("{}{}", (&probe).neon_ts_type_of(), suffix),
             "number | null | undefined"
         );
-        let (probe, suffix) = (&Shape::<Vec<f64>>::new()).json_param();
+        let (probe, suffix) = (&Shape::<Vec<f64>>::new()).neon_ts_json_param();
         assert_eq!(
             format!("{}{}", (&probe).neon_ts_type_of(), suffix),
             "number[]"

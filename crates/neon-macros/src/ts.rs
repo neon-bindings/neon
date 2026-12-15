@@ -132,19 +132,19 @@ fn describe(ty: &syn::Type, json: bool, position: Position, peel: Peel) -> TsTok
     // `neon::typescript::dispatch`).
     let mut steps: Vec<&str> = Vec::new();
     if let Peel::Global = peel {
-        steps.push("peel_lazy_lock");
+        steps.push("neon_ts_peel_lazy_lock");
     }
     match peel {
         Peel::Nothing => {}
-        Peel::ReturnedResult => steps.push("peel_result"),
-        Peel::Value | Peel::Global if !json => steps.push("peel_result"),
+        Peel::ReturnedResult => steps.push("neon_ts_peel_result"),
+        Peel::Value | Peel::Global if !json => steps.push("neon_ts_peel_result"),
         Peel::Value | Peel::Global => {}
     }
     match (json, position) {
-        (true, Position::Param) => steps.push("json_param"),
-        (true, Position::Return) => steps.push("json_return"),
-        (false, Position::Param) => steps.extend(["bare", "finish_param"]),
-        (false, Position::Return) => steps.extend(["bare", "finish_return"]),
+        (true, Position::Param) => steps.push("neon_ts_json_param"),
+        (true, Position::Return) => steps.push("neon_ts_json_return"),
+        (false, Position::Param) => steps.extend(["neon_ts_bare", "neon_ts_finish_param"]),
+        (false, Position::Return) => steps.extend(["neon_ts_bare", "neon_ts_finish_return"]),
     }
 
     dispatch_chain(&ty, &steps)

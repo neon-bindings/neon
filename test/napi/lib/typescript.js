@@ -1079,12 +1079,21 @@ describe("TypeScript declaration generation", () => {
 
   it("isn't affected by an unrelated trait with a probe-like method", () => {
     assert.ok(
-      !declarations.includes("STRAY") &&
+      !/\bSTRAY\b/.test(declarations) &&
         declarations.includes(
           "export declare function tsStrayTraitNumber(n: number): number;"
         ) &&
         declarations.includes(
           "export declare function tsStrayTrait(): unknown;"
+        ) &&
+        declarations.includes(
+          "export declare function tsStrayTraitBare(a?: number | null, b?: number | null): number;"
+        ) &&
+        declarations.includes(
+          "export declare function tsStrayTraitJson(values?: number[] | null): number[];"
+        ) &&
+        declarations.includes(
+          "export declare const TS_STRAY_TRAIT_LAZY: number;"
         ),
       `Expected the stray trait to be ignored, got:\n${declarations}`
     );

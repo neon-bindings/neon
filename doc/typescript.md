@@ -457,10 +457,12 @@ with **two rungs**: the conversion's shape, then `unknown`. There's no adapter r
 because generators only describe serde shapes, which are never what a bare
 conversion produces. Since every bare conversion has a shape, their fallback is only a
 safety net. All three probe families use the same method names (`neon_ts_type_of`,
-`neon_ts_collect_of`), so generated code can call whichever one applies. The names
-are prefixed because any in-scope trait with a method of the same name, implemented
-broadly enough, would be found before the fallback rung and inject its own text into
-the declarations; a generic name like `ts_type_of` is too easy to share by accident.
+`neon_ts_collect_of`), so generated code can call whichever one applies. Every
+method the generated code calls is prefixed `neon_ts_`, the probes' and the dispatch
+chain's steps (below) alike: any in-scope trait with a method of the same name,
+implemented broadly enough, is found before the fallback rung, so it would inject
+its own text into the declarations at a probe, or break the build at a step; generic
+names like `ts_type_of` or `bare` are too easy to share by accident.
 
 **Looking through wrappers: the dispatch chain.** Rung 2 fires on the foreign type itself:
 `Json<Foreign>: ts_rs::TS` is false and unfixable (the orphan rule bars anyone from
@@ -473,7 +475,7 @@ String>`), or contain pieces that aren't types on their own (`SIZE` in
 `Result<SIZE>`, for a const-generic alias). So the macro doesn't look through
 anything itself. It emits a **dispatch chain**: a sequence of method calls
 that starts from the type exactly as written, `Shape::<R>::new()`, and steps through
-it *by type* (`peel_result`, `bare`, `finish_return`, …), with the compiler
+it *by type* (`neon_ts_peel_result`, `neon_ts_bare`, `neon_ts_finish_return`, …), with the compiler
 inferring each step's result. Each step is itself a small ladder, with a rung for
 the wrapper it looks through and a fallback rung that passes anything else along.
 The chain ends in the probe to call, which is called at the
