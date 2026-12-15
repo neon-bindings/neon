@@ -750,6 +750,12 @@ fn ts_skipped_then() -> SkippedThen {
     SkippedThen
 }
 
+// A promise adopts the array, not its elements, so they keep their type.
+#[neon::export(task)]
+fn ts_skipped_then_list() -> Array<Vec<SkippedThen>> {
+    Array(vec![SkippedThen])
+}
+
 // The `undefined` here is the callback's return, not the parameter's, so the
 // parameter is required...
 #[neon::export]

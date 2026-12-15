@@ -1057,6 +1057,14 @@ describe("TypeScript declaration generation", () => {
       );
       assert.strictEqual(await addon[name](), 42);
     }
+    assert.ok(
+      declarations.includes(
+        "export declare function tsSkippedThenList(): Promise<SkippedThen[]>;"
+      ),
+      `Expected tsSkippedThenList(): Promise<SkippedThen[]>, got:\n${declarations}`
+    );
+    const [first] = await addon.tsSkippedThenList();
+    assert.strictEqual(first.read(), 1);
     // The value passed to `.then` is the inner promise's value, not a promise.
     assert.strictEqual(await addon.tsTaskPromise(Promise.resolve(42)), 42);
     const inner = await new Promise((resolve) =>

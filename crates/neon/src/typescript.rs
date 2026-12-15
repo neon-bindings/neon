@@ -1418,13 +1418,13 @@ fn param_name(name: &str, index: usize) -> String {
 /// `Promise.resolve`), written only where it can matter. A class with a
 /// `then` method is a thenable too, but its method's declared parameters
 /// (`resolve: Function`, say) don't tell `Awaited` what it fulfills with, so,
-/// like an opaque `object`, which could be any thenable, it's `unknown`.
+/// like an opaque `object`, which could be any thenable, it's `unknown`. Only a
+/// top-level union member is adopted: an array of thenables isn't one.
 fn promise_of(ret: &str, thenable_classes: &[&str]) -> String {
     let members = union_members(ret);
-    let opaque = members.iter().any(|m| *m == "object" || *m == "unknown")
-        || thenable_classes
-            .iter()
-            .any(|class| contains_word(ret, class));
+    let opaque = members
+        .iter()
+        .any(|m| *m == "object" || *m == "unknown" || thenable_classes.contains(m));
     if opaque {
         "globalThis.Promise<unknown>".to_string()
     } else if contains_word(ret, "Promise") {
@@ -2043,6 +2043,11 @@ mod tests {
         assert_eq!(
             promise_of("LazyBox", &["Lazy"]),
             "globalThis.Promise<LazyBox>"
+        );
+        // An array of thenables isn't adopted, so it keeps its element type.
+        assert_eq!(
+            promise_of("Lazy[]", &["Lazy"]),
+            "globalThis.Promise<Lazy[]>"
         );
     }
 
