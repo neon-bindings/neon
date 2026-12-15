@@ -491,6 +491,18 @@ described by `impl<T: TsJson> TsFromJs for Json<T>`, which can't consult the ada
 so a foreign payload there falls back to `unknown`. Workarounds: wrap the payload in
 a newtype that derives `TsJson`, or set the type with `#[neon(ts_type = "...")]`.
 
+**Lifetimes.** The metadata lives in statics, so a type's lifetimes are replaced
+with `'static` before it's named there (`&'a str` becomes `&'static str`), except
+those that are higher-ranked: lifetimes bound by a `for<'a>` binder, and elided or
+`'_` lifetimes in a `fn(...)` pointer or `Fn(...)` bound, which are implicitly
+higher-ranked (`fn(&str) -> &str` keeps them, since `fn(&'static str)` is a different
+type). Since `type_name` isn't guaranteed to be unique, a box brand's owner is
+recorded by its payload's `TypeId`, which is what the runtime compares, so two
+different payloads with the same brand are reported as a collision (see
+[Boxed types](#boxed-types)). Types that reach the macro through a
+`macro_rules!` `$ty` fragment arrive wrapped in an invisible group, which the macro
+looks through wherever it inspects a type's shape.
+
 **Opting the adapter rung into scope.** Autoref specialization dispatches on an
 *unqualified* method call, and for a *trait* method that only resolves if the trait is
 `use`d in scope. Rung 1 is an inherent method (found via the fully-qualified probe
@@ -543,11 +555,18 @@ internal is what lets future work add fields (for example, source locations for
 safe because `neon` pins `neon-macros` to an exact version, so the macros and the
 types always change together.
 
-Emission is gated so builds without the feature pay nothing: `neon`'s `typescript`
-feature enables `neon-macros/typescript`, and the macros gate metadata emission on
-`cfg!(feature = "typescript")` (resolved when `neon-macros` compiles; Cargo unifies
-the feature across the build). With the feature off, `#[neon::export]` emits no
-metadata statics at all.
+Emission is gated so builds without the feature pay nothing, in two layers.
+`neon`'s `typescript` feature enables `neon-macros/typescript`, and the macros only
+generate metadata when `cfg!(feature = "typescript")` is set (resolved when
+`neon-macros` compiles). But `neon-macros` is a proc-macro, built once for the host,
+so its feature can be on because *another* `neon` in the build enabled it (a build
+dependency, say) while the `neon` a crate compiles against has it off, and lacks the
+probes the metadata refers to. So the macros wrap their metadata in a hidden
+`neon::macro_internal::typescript_metadata!` macro, which keeps or discards it
+according to how that copy of `neon` was compiled. With the feature off,
+`#[neon::export]` contributes no metadata statics at all. `test/mixed-features`, a
+crate with its own workspace (the main one would unify the features away), checks
+this in CI.
 
 ### Boxed types
 
@@ -721,18 +740,31 @@ bare class (and the internal names behind aliased exports) importable.
 
 **Names.** Every emitted name is made valid TypeScript, so one unusual name can't
 make the whole file unparseable: a raw identifier's `r#` prefix is dropped from
-parameter names and a reserved word gets a trailing `_` (`r#in` → `in_`); a function
-exported under a reserved word (`name = "delete"`) is declared under an internal name
-and re-exported (`export { __neon_export_delete as delete };`); a class whose name
+parameter names and a reserved word gets a trailing `_` (`r#in` → `in_`), and from
+default export and member names too (`fn r#match` is exported as `match`); a function
+exported under a reserved word (`name = "delete"`), or as `eval` or `arguments`,
+which strict mode forbids as bindings, is declared under an internal name and
+re-exported (`export { __neon_export_delete as delete };`); a class whose name
 TypeScript can't use as a class declaration (a predefined type like `number`), or
 that would shadow a global type Neon's declarations use (`Date`, `Promise`, …), is
 declared under an internal name and re-exported the same way
 (`export { __neon_class_Date as Date };`), with other declarations referring to the
 internal name; a reference to a global type that a declaration in the file shadows
 (a ts-rs type named `Date`, say) is written `globalThis.Date`; a member name that
-isn't an identifier (`#[neon(name = "two words")]`) is quoted; and an export whose
-name isn't an identifier at all is omitted with a comment (exporting it would need
-TypeScript 5.6's string export names).
+isn't an identifier (`#[neon(name = "two words")]`) is quoted, with control
+characters written as `\uXXXX` (never as an octal escape like `\01`, which strict
+mode forbids); and an export whose name isn't an identifier at all is omitted with a
+comment (exporting it would need TypeScript 5.6's string export names).
+
+Some names are compile errors instead, because they couldn't work at runtime, or
+couldn't be declared: a class named `eval` or `arguments` (a class body is
+strict-mode code); an export named `__proto__` (setting it on the exports object
+replaces their prototype instead of adding an export); a static property named
+`prototype` (a class's `prototype` can't be redefined, so the module would fail to
+load) or `constructor` (TypeScript can't declare one, TS18006); and, as before, a
+method named `constructor` or `__proto__`. A static property can be named `name` or
+`length`, replacing the function's own; TypeScript allows that in a `declare
+class`.
 
 **Shadowed globals.** All of an addon's declarations share one file, so a JSON type
 named after a global type (`Date`, `Record`, `Error`, …) hides that global for the
@@ -1120,6 +1152,12 @@ although JavaScript lets any object be given a `then` property at runtime: that'
 the structural-typing limitation TypeScript accepts for its own `Promise.resolve`.
 
 ## Follow-up work
+
+- **Capture `JSON.stringify` and `JSON.parse` at module load** (#1161). The `Json`
+  extractor caches them on first use; receiver extraction captures the wrappers'
+  `valueOf` functions at load (see [Receivers](#generation-and-output)), so code
+  that patches a built-in after the addon loads can't change it. `Json` could do
+  the same.
 
 - **A read-only array handle.** A `JsArray` alternative whose API doesn't let Rust
   mutate the array could be declared `readonly unknown[]` in both directions, so
