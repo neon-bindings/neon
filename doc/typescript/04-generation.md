@@ -26,7 +26,7 @@ use neon::types::extract::Json;
 use neon_ts_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, TS)]
+#[derive(Serialize, Deserialize, TS, TsDeclare)]
 #[serde(rename_all = "camelCase")]
 struct SearchHit {
     doc_id: u32,
@@ -41,17 +41,17 @@ fn lookup(id: u32) -> Lookup<SearchHit> {
 }
 ```
 
-This is Case B from the JSON proposal. The addon has imported the ts-rs
-adapter, and `SearchHit` derives `TS`. It has no implementation of
-`TsJson`. We expect the generated file to contain the following lines,
-with formatting simplified.
+The derives on `SearchHit` have access to the struct definition. The
+export macro on `lookup` has access to the function signature. Neither
+needs to find the other in the source tree. Together they give us the
+following lines, with formatting simplified.
 
 ```typescript
 export type SearchHit = { docId: number; score: number | null };
 export declare function lookup(id: number): SearchHit;
 ```
 
-The macro sees `Lookup<SearchHit>`. Only the Rust compiler knows that
+The export macro sees `Lookup<SearchHit>`. Only the Rust compiler knows that
 this is an alias for `Result<Json<SearchHit>, String>`. That information
 is essential. The `Result` determines whether the call throws, and the
 `Json` determines how the successful value is converted. Rust resolves
@@ -62,11 +62,71 @@ the method calls that describe those conversions without invoking
 
 | Stage | What happens to `lookup` | Implementation |
 |---|---|---|
-| Macro expansion | The macro records the exported name, parameter names and code to describe each type. | `crates/neon-macros/src/ts.rs`, `export/` and `class/` |
+| Expansion of `TS` and `TsDeclare` | ts-rs describes `SearchHit` and the adapter makes the description available to Neon. | `ts-rs`, `neon-ts-rs-macros` and `neon-ts-rs` |
+| Expansion of `#[neon::export]` | The macro records the exported name, parameter names and code to describe each type. | `crates/neon-macros/src/ts.rs`, `export/` and `class/` |
 | Type checking | Rust sees through `Lookup<SearchHit>` and resolves the methods that can describe `SearchHit`. | `crates/neon/src/typescript/dispatch.rs` |
 | Linking | The description of `lookup` joins the descriptions from other modules. | `TYPE_METADATA` in `crates/neon/src/macro_internal/mod.rs` |
 | Module initialization | Neon installs the getter that makes generation available to JavaScript. | `crates/neon/src/context/internal.rs` |
 | Generation | Neon calls the description code, collects `SearchHit`, checks names across the module and renders the file. | `crates/neon/src/typescript.rs` |
+
+## What the two derives generate
+
+Neon can ask for the TypeScript description of a hit in two places.
+For `lookup`, the generated code can name `SearchHit` directly. For
+[`display`](02-json.md#a-hit-or-a-message), the code that describes
+`Either<L, R>` has to describe its left alternative for any supported
+`L`. That code lives in Neon. It can't depend on ts-rs or see imports
+in the module that defines `display`.
+
+The adapter connects two traits.
+
+- `ts_rs::TS` describes a Rust type in TypeScript. Its derive reads
+  fields, serde attributes and ts-rs options.
+- `neon_typescript::TsJson` describes the JSON representation of a Rust
+  type for Neon. It gives Neon's generic conversions a way to obtain
+  that description independently of the library that produced it.
+
+Deriving `TS` gives `SearchHit` the first implementation. Options such
+as `#[ts(rename = "Hit")]` on a type and `#[ts(optional)]` on a field
+are interpreted by ts-rs.
+
+### The bridge derive
+
+The **bridge derive**, `neon_ts_rs::TsDeclare`, implements `TsJson`
+by delegating to the type's `TS` implementation. The two names reflect
+two ways of looking at the same code. An addon author uses `TsDeclare`
+to contribute a type to Neon's declaration file. A maintainer working
+on the `Json<T>` conversion looks for `T: TsJson`, just as a maintainer
+working on bare arguments looks for `TsFromJs`.
+[Decision 8](06-decisions.md#8-name-the-traits-after-those-conversions)
+explains the naming convention.
+
+Why generate this code for each type? The adapter owns neither
+`neon_typescript::TsJson` nor the arbitrary `T` in a blanket
+`impl<T: ts_rs::TS> TsJson for T`. Rust's orphan rules forbid that
+implementation. The crate that defines `SearchHit` can implement the
+trait for it. Here is the code the bridge generates there.
+
+```rust
+impl ::neon_ts_rs::__private::TsJson for SearchHit
+where
+    Self: ::ts_rs::TS + 'static,
+{
+    fn ts_json() -> ::std::borrow::Cow<'static, str> {
+        ::neon_ts_rs::ts_json::<Self>()
+    }
+
+    fn ts_json_collect(decls: &mut ::std::collections::BTreeMap<String, String>) {
+        ::neon_ts_rs::ts_json_collect::<Self>(decls);
+    }
+}
+```
+
+The derive places the bound on `Self` as a whole. It inherits both stronger
+bounds such as `#[ts(bound = "T: TS + Clone")]` and weaker ones allowed by
+the actual `TS` implementation. The derive inspects no fields or serde
+attributes. Fully qualified paths and the hidden trait re-export mean
+consumers need no direct dependency on `neon-typescript`.
 
 ## What the export macro records
 
@@ -147,7 +207,7 @@ let expression = (&probe).neon_ts_type_of();
 | Select the success type | `Shape<Json<SearchHit>>` |
 | Identify the outer conversion | `JsonStage<SearchHit>` |
 | Finish the return position | `TsJsonProbe<SearchHit>` and the empty suffix |
-| Ask the probe | The expression `SearchHit`, via the imported ts-rs adapter |
+| Ask the probe | The expression `SearchHit`, via its generated `TsJson` implementation |
 
 The value called `probe` represents the last question in the chain.
 Now that Rust has established which type crosses the boundary, is there
@@ -228,14 +288,19 @@ fallback still needs an extra borrow. The bare probes `TsFromJsProbe`
 and `TsIntoJsProbe` have only the first and last choices because a JSON
 provider has no information about bare conversions.
 
-For `lookup`, `SearchHit` derives `TS` and has no `TsJson` implementation.
-The import of `neon_ts_rs::prelude::*` makes `TsJsonExt` available.
-The second candidate therefore supplies the answer.
+For `lookup` both of the first two candidates apply. `TsDeclare`
+supplies the `TsJson` implementation, so the first wins. Its methods
+delegate to ts-rs. The same implementation lets the description of
+`Either<Json<SearchHit>, String>` use `SearchHit` as the left side of
+a union. There the ordinary Rust bound on `Json<T>` requires
+`T: TsJson`. No adapter lookup takes place inside `Either`.
 
-The call is generated *in the module containing the export*. There Rust
-knows the concrete type `SearchHit` and can see the adapter import. This
-is the same rule that distinguishes Cases A and B for `echoHit`. The
-three rows above correspond to Cases C, B and A, in that order.
+Why keep the second candidate? Suppose `lookup` returns a type from a
+dependency that implements `TS` alone. The generated method call is
+in the module that defines `lookup`. Rust knows the concrete type there
+and the prelude import brings `TsJsonExt` into scope. This is enough
+for the adapter to supply the expression and supporting declarations.
+Without the import the third candidate returns `unknown`.
 
 The macro can bring its own fallback traits into scope anonymously
 through `dispatch_prelude::*`. Only the addon knows which adapter to
@@ -251,7 +316,7 @@ text at the last step or make the next step fail to compile.
 
 We use the names `TsFromJs` and `TsIntoJs` for the traits that describe
 bare conversions. They correspond to Neon's existing `TryFromJs` and
-`TryIntoJs` traits. The JSON trait, `TsJson`, describes serialized data.
+`TryIntoJs` traits. The JSON trait, `TsJson`, describes the data serde writes as JSON.
 The [conversion reference](05-conversion-reference.md) lists the implementations.
 
 | Question the declaration generator asks | Trait | Type expression | Supporting declarations |
@@ -261,10 +326,10 @@ The [conversion reference](05-conversion-reference.md) lists the implementations
 | How is this value represented in JSON? | `TsJson` in `neon-typescript` | `ts_json()` | `ts_json_collect` |
 
 In `lookup`, the bare argument `id` has the type expression `number`
-and no supporting declarations. For the successful result, the adapter
-supplies the expression `SearchHit` and collects the supporting
-declaration of `SearchHit`. The adapter offers the same two operations
-as `TsJson` even when it can only reach the type through `TS`.
+and no supporting declarations. For the successful result, the generated
+`TsJson` implementation supplies the expression `SearchHit` and collects
+the supporting declaration of `SearchHit`. Both methods use the same
+adapter functions as the extension trait.
 
 Here are the essential parts of the three traits.
 
@@ -328,39 +393,6 @@ tracks the Rust `TypeId` of every visited type, including containers.
 This also lets it follow different instantiations of one generic type
 separately. The adapter configures large integers as `number` and leaves
 field optionality and formatting to ts-rs.
-
-### What changes when the addon derives `TsJson`?
-
-In the original `lookup` example the extension trait supplied both
-answers. The [bridge derive](02-json.md#case-c-the-rust-type-has-its-own-description) makes the same answers available
-through the first candidate instead. This matters when the type appears
-inside generic code that requires a `TsJson` implementation.
-
-A blanket `impl<T: ts_rs::TS> TsJson for T` in the adapter would violate
-Rust's orphan rules. The derive can place an implementation on a type
-owned by the addon. Adding `TsJson` to `SearchHit`'s derives would generate
-the equivalent of the following code.
-
-```rust
-impl ::neon_ts_rs::__private::TsJson for SearchHit
-where
-    Self: ::ts_rs::TS + 'static,
-{
-    fn ts_json() -> ::std::borrow::Cow<'static, str> {
-        ::neon_ts_rs::ts_json::<Self>()
-    }
-
-    fn ts_json_collect(decls: &mut ::std::collections::BTreeMap<String, String>) {
-        ::neon_ts_rs::ts_json_collect::<Self>(decls);
-    }
-}
-```
-
-The derive places the bound on `Self` as a whole. It inherits both stronger
-bounds such as `#[ts(bound = "T: TS + Clone")]` and weaker ones allowed by
-the actual `TS` implementation. The derive inspects no fields or serde
-attributes. Fully qualified paths and the hidden trait re-export mean
-consumers need no direct dependency on `neon-typescript`.
 
 ## Generating the file
 

@@ -105,10 +105,24 @@ for the result.
 
 ### What goes into the file?
 
-So far every type in a signature has a meaning TypeScript already knows.
-Suppose we add a function that looks up a search hit by document ID.
-A hit contains the ID and a score. If the score is unavailable, the
-`score` property holds `null`.
+Suppose we add a function that looks up a search hit by document ID
+and returns it as JSON. Here's how the addon author makes the definition
+of a hit available to Neon.
+
+```rust
+use neon_ts_rs::prelude::*;
+
+#[derive(serde::Serialize, TS, TsDeclare)]
+#[serde(rename_all = "camelCase")]
+struct SearchHit {
+    doc_id: u32,
+    score: Option<f64>,
+}
+```
+
+`TS` lets the Rust library [ts-rs](https://github.com/Aleph-Alpha/ts-rs)
+describe a hit in TypeScript. `TsDeclare` lets Neon include that description
+in the single `.d.ts` file it generates for all the addon's exports.
 
 ```typescript
 export type SearchHit = { docId: number; score: number | null };
@@ -122,9 +136,8 @@ TypeScript what that name means. A dozen functions can use the expression
 
 We call the component that supplies a type expression and its supporting
 declarations a **type provider**. Neon can supply both for many types on
-its own. For a struct defined in the search engine, it can also use a
-Rust library that understands how the struct is serialized. The
-[JSON proposal](02-json.md) works through an example with such a library.
+its own. [Chapter 2](02-json.md) follows `SearchHit` through three
+functions that share its definition.
 
 If Neon can convert a value but has no provider for its type, the
 declaration says `unknown`. That lets the addon compile while its authors
