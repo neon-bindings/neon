@@ -1,5 +1,5 @@
 //! `use neon_ts_rs::prelude::*;` alone is enough: it brings in the `TS` and
-//! `TsJson` derives and makes the `TsJsonExt` rung of the JSON probe visible.
+//! `TsDeclare` derives and makes the `TsJsonExt` rung of the JSON probe visible.
 
 // The `(&probe)` borrow mirrors the macro-emitted call shape.
 #![allow(clippy::needless_borrow)]
@@ -16,7 +16,7 @@ struct OnlyTs {
 }
 
 // Both derives, from the prelude.
-#[derive(serde::Serialize, TS, TsJson)]
+#[derive(serde::Serialize, TS, TsDeclare)]
 struct Bridged {
     field: u32,
 }

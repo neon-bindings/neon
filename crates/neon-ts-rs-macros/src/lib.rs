@@ -1,14 +1,39 @@
-//! The `neon_ts_rs::TsJson` bridge derive. Generates a
-//! `neon_typescript::TsJson` impl for a user type by delegating to the
-//! type's `ts_rs::TS` impl (via the runtime helpers in `neon-ts-rs`). Reads
-//! nothing about the type's fields or serde attributes.
+//! The `neon_ts_rs::TsDeclare` derive. Generates a `neon_typescript::TsJson`
+//! impl for a user type by delegating to the type's `ts_rs::TS` impl (via the
+//! runtime helpers in `neon-ts-rs`). Reads nothing about the type's fields or
+//! serde attributes: ts-rs does that.
+//!
+//! The derive is named for what it gives the user (the type's part in Neon's
+//! declaration file) rather than after the trait, so that next to `TS` it
+//! says what it adds. The trait keeps its name, `TsJson`, after Neon's `Json`
+//! conversion, like `TsFromJs` and `TsIntoJs`.
 
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::{parse_macro_input, parse_quote, DeriveInput};
 
-#[proc_macro_derive(TsJson)]
-pub fn derive_ts_json(input: TokenStream) -> TokenStream {
+/// Lets Neon include a type in the declaration file (`.d.ts`) it generates.
+///
+/// ts-rs describes the type in TypeScript, using its `TS` trait. Neon
+/// generates one declaration file for all of an addon's exports, and this
+/// derive is how it asks each type for its part of that file. Derive both on
+/// every type you exchange as JSON:
+///
+/// ```ignore
+/// use neon_ts_rs::prelude::*;
+///
+/// #[derive(serde::Serialize, serde::Deserialize, TS, TsDeclare)]
+/// #[serde(rename_all = "camelCase")]
+/// struct SearchHit {
+///     doc_id: u32,
+///     score: Option<f64>,
+/// }
+/// ```
+///
+/// It implements `neon_typescript::TsJson` (Neon's trait for its `Json`
+/// conversion) by delegating to the type's `ts_rs::TS` impl.
+#[proc_macro_derive(TsDeclare)]
+pub fn derive_ts_declare(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
 

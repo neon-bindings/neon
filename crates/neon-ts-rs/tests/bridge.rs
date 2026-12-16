@@ -1,10 +1,10 @@
-//! Integration test for the ts-rs -> neon_typescript bridge derive.
+//! Integration test for `TsDeclare`, which bridges ts-rs to `neon_typescript::TsJson`.
 
 use std::collections::BTreeMap;
 
 use neon_typescript::TsJson;
 
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 #[serde(rename_all = "camelCase")]
 struct SearchResult {
     doc_id: u32,
@@ -33,7 +33,7 @@ fn ts_json_collect_produces_camel_case_decl() {
 }
 
 // A generic type to exercise the derive's generics handling.
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct Wrapper<T: ts_rs::TS> {
     inner: T,
 }
@@ -49,18 +49,18 @@ fn generic_type_compiles_and_collects() {
 
 // Recursive types must not send the collector into infinite recursion (it
 // would overflow the stack at addon load, since generation runs at module init).
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct TreeNode {
     label: String,
     children: Vec<TreeNode>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct Ping {
     pong: Option<Box<Pong>>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct Pong {
     ping: Option<Box<Ping>>,
 }
@@ -79,25 +79,25 @@ fn recursive_types_terminate() {
 
 // Each instantiation of a generic type must contribute its own arguments, even
 // once the generic declaration itself has been collected.
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct Pair<A: ts_rs::TS, B: ts_rs::TS> {
     a: A,
     b: B,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct Inner1 {
     x: u32,
 }
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct Inner2 {
     x: u32,
 }
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct Inner3 {
     x: u32,
 }
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct Inner4 {
     x: u32,
 }
@@ -115,7 +115,7 @@ fn every_generic_instantiation_collects_its_arguments() {
 // A lifetime-parameterized type (e.g. one borrowing a `&'a str`). The bridge
 // applies to its `'static` instantiation, which is what the export macros
 // probe (they rewrite lifetimes to `'static`).
-#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct Borrowed<'a> {
     name: &'a str,
 }
@@ -143,7 +143,7 @@ mod second {
     }
 }
 
-#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 struct BothConfigs {
     first: first::Config,
     second: second::Config,
@@ -167,7 +167,7 @@ fn same_named_types_are_recorded_as_a_conflict() {
 
 // The bridge's impl is bounded by the type's own `TS` impl, not by `T: TS` on
 // each parameter, so a `TS` impl with extra bounds still bridges.
-#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsJson)]
+#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 #[ts(bound = "T: ts_rs::TS + Clone")]
 struct NeedsClone<T> {
     value: T,

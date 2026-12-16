@@ -1,24 +1,30 @@
-//! ts-rs adapter for Neon. Bridges `ts_rs::TS` to `neon_typescript::TsJson`,
-//! the TypeScript type of a value serialized to JSON.
+//! ts-rs adapter for Neon: lets Neon declare the data types an addon
+//! exchanges as JSON, using the TypeScript that ts-rs generates for them.
 //!
-//! Import the [`prelude`] in each module with exports, and derive ts-rs's
-//! `TS` on your types:
+//! ts-rs describes your type in TypeScript, using its `TS` trait. Neon
+//! generates one declaration file (`.d.ts`) for all your exports, and
+//! [`TsDeclare`](macro@TsDeclare) is how it asks each type for its part of
+//! that file. Derive both on every type you exchange as JSON, and import the
+//! [`prelude`] in each module that uses them:
 //!
 //! ```ignore
 //! use neon_ts_rs::prelude::*;
 //!
-//! #[derive(serde::Serialize, serde::Deserialize, TS)]
+//! #[derive(serde::Serialize, serde::Deserialize, TS, TsDeclare)]
 //! struct Options { limit: u32 }
 //!
 //! #[neon::export]
 //! fn search(query: String, options: Option<Json<Options>>) -> Json<Vec<String>> { /* … */ }
 //! ```
 //!
-//! That covers every JSON position: `Json<T>`, `Option<Json<T>>`, and
-//! `#[neon::export(json)]`. The [`TsJson`](macro@TsJson) bridge derive, which
-//! generates a `neon_typescript::TsJson` impl that delegates to the runtime
-//! helpers below, is only needed for a `Json<T>` nested inside some other bare
-//! type (say, `Either<Json<A>, Json<B>>`).
+//! With both derives, Neon can declare the type wherever it appears, including
+//! nested inside another Neon conversion, such as one side of an `Either`.
+//!
+//! A type you can't derive on, such as one from another crate, is still
+//! declared through ts-rs if it implements `TS`, whenever the whole value is
+//! JSON (`Json<T>`, `Option<Json<T>>`, or `#[neon::export(json)]`), as long as
+//! the exporting module imports the prelude (see [`TsJsonExt`]). Nested inside
+//! another Neon conversion, it's `unknown`.
 //!
 //! # Pitfall: `skip_serializing_if` without `default`
 //!
@@ -29,7 +35,7 @@
 //! (declared `field?: T`) alongside it:
 //!
 //! ```ignore
-//! #[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsJson)]
+//! #[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
 //! struct Hit {
 //!     #[serde(skip_serializing_if = "Option::is_none", default)]
 //!     score: Option<f64>,
@@ -42,7 +48,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use ts_rs::{Config, TypeVisitor, TS};
 
-pub use neon_ts_rs_macros::TsJson;
+pub use neon_ts_rs_macros::TsDeclare;
 
 /// Everything a module needs to give its exports TypeScript types through
 /// ts-rs, in one import:
@@ -50,7 +56,7 @@ pub use neon_ts_rs_macros::TsJson;
 /// ```ignore
 /// use neon_ts_rs::prelude::*;
 ///
-/// #[derive(serde::Serialize, TS)]
+/// #[derive(serde::Serialize, TS, TsDeclare)]
 /// struct SearchHit {
 ///     id: u32,
 ///     score: f64,
@@ -62,19 +68,19 @@ pub use neon_ts_rs_macros::TsJson;
 ///
 /// It brings in:
 ///
-/// - ts-rs's `TS` derive, which describes your types.
-/// - [`TsJsonExt`], anonymously, which lets Neon describe any ts-rs type in a
-///   JSON position (`Json<T>`, `Option<Json<T>>`, or `#[neon::export(json)]`),
-///   including types from other crates.
-/// - The [`TsJson`](macro@TsJson) derive, for the rare position the above
-///   doesn't reach: a `Json<T>` nested inside some other bare type.
+/// - ts-rs's `TS` derive, which describes your types in TypeScript.
+/// - The [`TsDeclare`](macro@TsDeclare) derive, which lets Neon include them
+///   in the declaration file it generates.
+/// - [`TsJsonExt`], anonymously, which lets Neon declare a type that only
+///   implements `TS` (such as one from another crate) when the whole value is
+///   JSON (`Json<T>`, `Option<Json<T>>`, or `#[neon::export(json)]`).
 pub mod prelude {
-    pub use crate::TsJson;
+    pub use crate::TsDeclare;
     pub use crate::TsJsonExt as _;
     pub use ts_rs::TS;
 }
 
-/// Implementation detail for the `TsJson` bridge derive. Re-exports the paths
+/// Implementation detail for the `TsDeclare` derive. Re-exports the paths
 /// the generated impl references, so a consumer only needs `neon-ts-rs` (and
 /// `ts-rs`) in scope — never a direct dependency on `neon-typescript`.
 /// Not public API; do not use directly.

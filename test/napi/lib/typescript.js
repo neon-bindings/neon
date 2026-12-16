@@ -1099,6 +1099,30 @@ describe("TypeScript declaration generation", () => {
     );
   });
 
+  it("declares a type deriving TS and TsDeclare in every position", () => {
+    for (const expected of [
+      "export type DeclaredHit = { docId: number, score: number | null, };",
+      // Nested inside another Neon conversion, it's still declared.
+      "export declare function tsDeclaredDisplay(result: DeclaredHit | string): string;",
+      // Containers are spelled by Neon's own descriptions.
+      "export declare function tsDeclaredBest(hits: DeclaredHit[]): DeclaredHit | null;",
+    ]) {
+      assert.ok(
+        declarations.includes(expected),
+        `Expected ${expected}, got:\n${declarations}`
+      );
+    }
+    assert.strictEqual(
+      addon.tsDeclaredDisplay({ docId: 7, score: 9 }),
+      "Document 7"
+    );
+    assert.strictEqual(addon.tsDeclaredDisplay("indexing"), "indexing");
+    assert.deepStrictEqual(addon.tsDeclaredBest([{ docId: 7, score: null }]), {
+      docId: 7,
+      score: null,
+    });
+  });
+
   it("describes aliases with const generic arguments", () => {
     for (const expected of [
       "export declare function tsConstResultAlias(): Uint8Array;",
