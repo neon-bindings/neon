@@ -3,8 +3,8 @@
 // conversion and each built-in JSON shape). The fixtures are in
 // `src/js/conformance.rs`.
 //
-// The rule being checked is the one in `doc/typescript.md` ("Design
-// overview"):
+// The rule being checked is the one in `doc/typescript/00-typescript.md`
+// ("How we check the design"):
 //
 // - Arguments: every value the runtime accepts must be allowed by the
 //   declared type (or TypeScript rejects a valid call). A declared type may be
@@ -114,15 +114,15 @@ const OMITTED = "(omitted)";
 // names the export, the sample (for arguments) or the returned value (for
 // returns), and why it's allowed. The test fails on any difference not listed
 // here, and on any entry that no longer matches a difference. Each reason is
-// explained in `doc/typescript.md`.
+// explained in `doc/typescript/05-conversion-reference.md`.
 
 // Declared wider than the runtime, because TypeScript can't express the
 // exact set of values.
 const OBJECT_ADMITS_FUNCTIONS =
   "TypeScript's `object` includes functions, which Neon's object downcast " +
   "rejects; TypeScript can't express 'an object but not a function'.";
-// JSON arguments: declared narrower than the runtime (Alternatives considered
-// section 9).
+// JSON arguments: declared narrower than the runtime (`06-decisions.md`,
+// Alternatives considered section 9).
 const JSON_STRINGIFY =
   "A JSON argument goes through `JSON.stringify` before it's deserialized, " +
   "so any value with the same JSON as a declared one is accepted (a Date " +
@@ -133,7 +133,8 @@ const JSON_STRINGIFY =
 const JSON_MUTABLE_ARRAYS =
   "A JSON shape serves both directions, so its arrays are declared `T[]`, " +
   "which a readonly array isn't assignable to, though the runtime only " +
-  "serializes it (Alternatives considered section 9).";
+  "serializes it (doc/typescript/06-decisions.md, Alternatives considered " +
+  "section 9).";
 
 // Readonly is a compile-time promise about mutation.
 const HANDLE_MAY_MUTATE =

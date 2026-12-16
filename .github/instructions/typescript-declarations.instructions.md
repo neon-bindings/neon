@@ -1,5 +1,5 @@
 ---
-applyTo: "crates/neon/src/typescript.rs,crates/neon/src/macro_internal/**,crates/neon-macros/src/ts.rs,crates/neon-macros/src/name.rs,crates/neon-macros/src/class/**,crates/neon-macros/src/export/**,crates/neon-typescript/**,crates/neon-ts-rs/**,crates/neon-ts-rs-macros/**,test/napi/lib/conformance.js,test/napi/src/js/conformance.rs,test/napi/lib/typescript.js,test/napi/src/js/typescript.rs,doc/typescript.md"
+applyTo: "crates/neon/src/typescript.rs,crates/neon/src/macro_internal/**,crates/neon-macros/src/ts.rs,crates/neon-macros/src/name.rs,crates/neon-macros/src/class/**,crates/neon-macros/src/export/**,crates/neon-typescript/**,crates/neon-ts-rs/**,crates/neon-ts-rs-macros/**,test/napi/lib/conformance.js,test/napi/src/js/conformance.rs,test/napi/lib/typescript.js,test/napi/src/js/typescript.rs,doc/typescript/**"
 excludeAgent: "coding-agent"
 ---
 
@@ -7,12 +7,13 @@ excludeAgent: "coding-agent"
 
 Neon generates `.d.ts` declarations for an addon's exports. The declarations
 must describe what happens at runtime. The precise rule is in
-`doc/typescript.md` ("Design overview"):
+`doc/typescript/00-typescript.md` ("How we check the design"):
 
 - A **return type** includes every value the function can produce.
 - An **argument type** matches what the runtime accepts. It's wider only where
   TypeScript can't express the exact set or Neon can't know it, and narrower
-  only for JSON arguments (Alternatives considered §9).
+  only for JSON arguments (`doc/typescript/06-decisions.md`, Alternatives
+  considered §9).
 
 ## The conformance test
 

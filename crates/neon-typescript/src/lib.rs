@@ -119,7 +119,7 @@ fn is_compound(ty: &str) -> bool {
 //
 // This lets macro-generated metadata gracefully handle JSON payload types that
 // don't implement `TsJson`. Method resolution is a three-rung ladder tried
-// most-specific first (see `doc/typescript.md`):
+// most-specific first (see `doc/typescript/04-generation.md`):
 //
 //   Rung 1: inherent method on `TsJsonProbe<T>` (requires `T: TsJson`).
 //   Rung 2: an adapter's trait `impl … for TsJsonProbe<T>` (e.g. `neon-ts-rs`'s
