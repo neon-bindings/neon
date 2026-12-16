@@ -11,9 +11,18 @@ must describe what happens at runtime. The precise rule is in
 
 - A **return type** includes every value the function can produce.
 - An **argument type** matches what the runtime accepts. It's wider only where
-  TypeScript can't express the exact set or Neon can't know it, and narrower
-  only for JSON arguments (`doc/typescript/06-decisions.md`, Alternatives
-  considered §9).
+  TypeScript can't express the exact set or Neon can't know it. It's narrower
+  only in three documented cases:
+  - JSON arguments, declared with the serialized shape
+    (`doc/typescript/06-decisions.md`, Alternatives considered §9);
+  - a `Handle<JsArray>`, declared mutable because Rust may mutate it, so it
+    rejects readonly arrays (`doc/typescript/05-conversion-reference.md`,
+    "Ordinary arrays");
+  - receivers (`this`), declared idiomatically, though the runtime also accepts
+    a wrapper object for a primitive type, a boxed primitive for an object
+    type, and a nullish receiver where it arrives as `globalThis`
+    (`doc/typescript/05-conversion-reference.md`, "What Node passes to a
+    native function").
 
 ## The conformance test
 
