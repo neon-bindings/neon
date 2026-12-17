@@ -12,8 +12,7 @@ use crate::{
     types_impl::{
         buffer::{
             lock::{Ledger, Lock},
-            private::{self, JsTypedArrayInner},
-            BorrowError, Ref, RefMut, Region, TypedArray,
+            private, BorrowError, Ref, RefMut, Region, TypedArray,
         },
         private::ValueInternal,
         Value,
@@ -524,12 +523,12 @@ pub trait Binary: private::Sealed + Copy {
 /// [Buffer]: https://nodejs.org/api/buffer.html
 #[derive(Debug)]
 #[repr(transparent)]
-pub struct JsTypedArray<T: Binary>(JsTypedArrayInner<T>);
+pub struct JsTypedArray<T: Binary>(raw::Local, PhantomData<T>);
 
 impl<T: Binary> private::Sealed for JsTypedArray<T> {}
 
 unsafe impl<T: Binary> TransparentNoCopyWrapper for JsTypedArray<T> {
-    type Inner = JsTypedArrayInner<T>;
+    type Inner = raw::Local;
 
     fn into_inner(self) -> Self::Inner {
         self.0
@@ -697,11 +696,7 @@ where
             .map_err(|_| Throw::new())?
         };
 
-        Ok(Handle::new_internal(Self(JsTypedArrayInner {
-            local: arr,
-            buffer: buffer.to_local(),
-            _type: PhantomData,
-        })))
+        Ok(Handle::new_internal(Self(arr, PhantomData)))
     }
 
     /// Returns information about the backing buffer region for this typed array.
@@ -743,7 +738,7 @@ where
     where
         C: Context<'cx>,
     {
-        Handle::new_internal(unsafe { JsArrayBuffer::from_local(cx.env(), self.0.buffer) })
+        self.region(cx).buffer()
     }
 
     /// Returns the offset (in bytes) of the typed array from the start of its
@@ -821,19 +816,11 @@ macro_rules! impl_typed_array {
             }
 
             fn to_local(&self) -> raw::Local {
-                self.0.local
+                self.0
             }
 
-            unsafe fn from_local(env: Env, local: raw::Local) -> Self {
-                // Safety: Recomputing this information ensures that the lifetime of the
-                //         buffer handle matches the lifetime of the typed array handle.
-                let info = unsafe { sys::typedarray::info(env.to_raw(), local) };
-
-                Self(JsTypedArrayInner {
-                    local,
-                    buffer: info.buf,
-                    _type: PhantomData,
-                })
+            unsafe fn from_local(_env: Env, local: raw::Local) -> Self {
+                Self(local, PhantomData)
             }
         }
 
@@ -916,3 +903,17 @@ impl_typed_array!(
     JsBigUint64Array,
     2,
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_arrays_store_only_the_array_local() {
+        fn single_local<V: TransparentNoCopyWrapper<Inner = raw::Local>>() {}
+        fn check<T: Binary>() {
+            single_local::<JsTypedArray<T>>();
+        }
+        check::<u8>();
+    }
+}

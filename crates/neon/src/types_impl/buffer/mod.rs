@@ -284,32 +284,5 @@ where
 }
 
 mod private {
-    use super::Binary;
-    use crate::sys::raw;
-    use std::fmt::{Debug, Formatter};
-    use std::marker::PhantomData;
-
     pub trait Sealed {}
-
-    #[derive(Clone)]
-    pub struct JsTypedArrayInner<T: Binary> {
-        pub(super) local: raw::Local,
-        pub(super) buffer: raw::Local,
-        pub(super) _type: PhantomData<T>,
-    }
-
-    impl<T: Binary> Debug for JsTypedArrayInner<T> {
-        fn fmt(&self, f: &mut Formatter) -> Result<(), std::fmt::Error> {
-            f.write_str("JsTypedArrayInner { ")?;
-            f.write_str("local: ")?;
-            self.local.fmt(f)?;
-            f.write_str(", buffer: ")?;
-            self.buffer.fmt(f)?;
-            f.write_str(", _type: PhantomData")?;
-            f.write_str(" }")?;
-            Ok(())
-        }
-    }
-
-    impl<T: Binary> Copy for JsTypedArrayInner<T> {}
 }

@@ -196,13 +196,16 @@ impl<T: 'static> ValueInternal for JsBox<T> {
         data.map(|v| v.is::<T>()).unwrap_or(false)
     }
 
-    fn downcast<Other: Value>(cx: &mut Cx, other: &Other) -> Option<Self> {
+    fn downcast<'a, Other: Value>(
+        cx: &mut Cx,
+        other: Handle<'a, Other>,
+    ) -> Option<Handle<'a, Self>> {
         let local = other.to_local();
         let data = unsafe { maybe_external_deref(cx.env(), local) };
 
         // Attempt to downcast the `Option<&BoxAny>` to `Option<*const T>`
         data.and_then(|v| v.downcast_ref())
-            .map(|raw_data| Self(JsBoxInner { local, raw_data }))
+            .map(|raw_data| Handle::new_internal(Self(JsBoxInner { local, raw_data })))
     }
 
     fn to_local(&self) -> raw::Local {

@@ -51,20 +51,26 @@ use std::{
     fmt::{self, Debug, Display},
     marker::PhantomData,
     mem,
-    ops::{Deref, DerefMut},
+    ops::Deref,
 };
 
 pub use self::root::Root;
 
 use crate::{
-    context::Context,
+    context::{Context, Lock},
     handle::internal::{SuperType, TransparentNoCopyWrapper},
     result::{JsResult, ResultExt},
     sys,
-    types::Value,
+    types::{
+        buffer::{BorrowError, RefMut, TypedArray},
+        Value,
+    },
 };
 
 /// A handle to a JavaScript value that is owned by the JavaScript engine.
+///
+/// To replace a value in a Rust slot, borrow the whole `Handle` mutably so
+/// Rust can check the scope lifetime of the replacement.
 #[derive(Debug)]
 #[repr(transparent)]
 pub struct Handle<'a, V: Value + 'a> {
@@ -164,8 +170,8 @@ impl<'a, T: Value> Handle<'a, T> {
     /// continue interacting with the JS engine if this method produces an `Err`
     /// result.
     pub fn downcast<'b, U: Value, C: Context<'b>>(&self, cx: &mut C) -> DowncastResult<'a, T, U> {
-        match U::downcast(cx.cx_mut(), self.deref()) {
-            Some(v) => Ok(Handle::new_internal(v)),
+        match U::downcast(cx.cx_mut(), *self) {
+            Some(v) => Ok(v),
             None => Err(DowncastError::new()),
         }
     }
@@ -193,8 +199,24 @@ impl<'a, V: Value> Deref for Handle<'a, V> {
     }
 }
 
-impl<'a, V: Value> DerefMut for Handle<'a, V> {
-    fn deref_mut(&mut self) -> &mut V {
+// A mutable borrow of the slot itself would erase the scope lifetime on V.
+// Keep that borrow inside the two operations which need a mutable TypedArray.
+impl<A: TypedArray> Handle<'_, A> {
+    /// Borrows the array's storage using [`TypedArray::as_mut_slice`].
+    pub fn as_mut_slice<'cx, 'a, C: Context<'cx>>(&mut self, cx: &'a mut C) -> &'a mut [A::Item] {
+        self.array_mut().as_mut_slice(cx)
+    }
+
+    /// Borrows the array's storage using [`TypedArray::try_borrow_mut`].
+    pub fn try_borrow_mut<'cx, 'a, C: Context<'cx>>(
+        &mut self,
+        lock: &'a Lock<C>,
+    ) -> Result<RefMut<'a, A::Item>, BorrowError> {
+        self.array_mut().try_borrow_mut(lock)
+    }
+
+    fn array_mut(&mut self) -> &mut A {
+        // SAFETY: A is a transparent wrapper around the stored representation.
         unsafe { mem::transmute(&mut self.value) }
     }
 }

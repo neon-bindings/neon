@@ -36,24 +36,27 @@ pub trait ValueInternal: TransparentNoCopyWrapper + 'static {
 
     fn is_typeof<Other: Value>(cx: &mut Cx, other: &Other) -> bool;
 
-    fn downcast<Other: Value>(cx: &mut Cx, other: &Other) -> Option<Self> {
-        if Self::is_typeof(cx, other) {
+    fn downcast<'a, Other: Value>(cx: &mut Cx, other: Handle<'a, Other>) -> Option<Handle<'a, Self>>
+    where
+        Self: Value,
+    {
+        if Self::is_typeof(cx, &*other) {
             // # Safety
             // `is_typeof` check ensures this is the correct JavaScript type
-            Some(unsafe { Self::from_local(cx.env(), other.to_local()) })
+            Some(Handle::new_internal(unsafe {
+                Self::from_local(cx.env(), other.to_local())
+            }))
         } else {
             None
         }
     }
 
-    fn cast<'a, T: Value, F: FnOnce(raw::Local) -> T>(self, f: F) -> Handle<'a, T> {
-        Handle::new_internal(f(self.to_local()))
-    }
-
     fn to_local(&self) -> raw::Local;
 
     // # Safety
-    // JavaScript value must be of type `Self`
+    // The JavaScript value must be of type `Self`. The result must retain only
+    // Node-API locals valid for the lifetime of the input local. A downcast
+    // can run in a shorter scope than the original handle.
     unsafe fn from_local(env: Env, h: raw::Local) -> Self;
 
     unsafe fn try_call<'a, 'b, C: Context<'a>, T, AS>(

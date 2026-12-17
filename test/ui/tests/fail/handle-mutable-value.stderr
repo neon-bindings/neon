@@ -1,0 +1,7 @@
+error[E0596]: cannot borrow data in dereference of `neon::handle::Handle<'_, V>` as mutable
+ --> tests/fail/handle-mutable-value.rs:6:5
+  |
+6 |     &mut **handle
+  |     ^^^^^^^^^^^^^ cannot borrow as mutable
+  |
+  = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `neon::handle::Handle<'_, V>`
