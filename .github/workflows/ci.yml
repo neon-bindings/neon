@@ -16,6 +16,16 @@ env:
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "true"
 
 jobs:
+  scoped-handles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Elan
+        run: sudo apt-get update && sudo apt-get install -y elan
+      - name: Check scoped handle theorems
+        working-directory: verification/scoped-handles
+        run: lean -DwarningAsError=true ./ScopedHandles.lean
+
   matrix:
     runs-on: ubuntu-latest
     outputs:

@@ -1,4 +1,4 @@
-use std::{fmt::Debug, mem};
+use std::fmt::Debug;
 
 use crate::types::Value;
 
@@ -18,12 +18,4 @@ pub unsafe trait TransparentNoCopyWrapper: Sized {
     // A default implementation cannot be provided because it would create
     // dependently sized types. This may be supported in a future Rust version.
     fn into_inner(self) -> Self::Inner;
-
-    fn wrap_ref(s: &Self::Inner) -> &Self {
-        unsafe { mem::transmute(s) }
-    }
-
-    fn wrap_mut(s: &mut Self::Inner) -> &mut Self {
-        unsafe { mem::transmute(s) }
-    }
 }

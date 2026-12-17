@@ -335,7 +335,7 @@ impl<'outer, 'inner> ScopedCx<'outer, 'inner> {
     ///
     /// Violating any of these invariants permits handles whose backing N-API
     /// values have been released, which is undefined behavior.
-    unsafe fn new(env: Env) -> Self {
+    unsafe fn new<S>(env: Env, _scope: &'inner S) -> Self {
         Self {
             cx: Cx::new(env),
             _outer: PhantomData,
@@ -476,14 +476,9 @@ pub trait Context<'a>: ContextInternal<'a> {
     {
         let env = self.env();
         let scope = unsafe { HandleScope::new(env.to_raw()) };
-        // SAFETY: `scope` is an `HandleScope` we just opened for `env` and
-        // hold (via the `drop(scope)` below) across the call to `f`. The
-        // inferred `'b` is bounded by the borrow of `scope` that the
-        // closure transitively performs through the `ScopedCx`, so it
-        // cannot outlive the open scope. `'a` is the enclosing context's
-        // lifetime, which (by `Context<'a>`) outlives `'b`.
-        let result = f(unsafe { ScopedCx::new(env) });
-
+        // SAFETY: this scope is open for env. The guard borrow bounds the
+        // child lifetime, and the higher-ranked callback cannot choose it.
+        let result = f(unsafe { ScopedCx::new(env, &scope) });
         drop(scope);
 
         result
@@ -507,20 +502,14 @@ pub trait Context<'a>: ContextInternal<'a> {
     {
         let env = self.env();
         let scope = unsafe { EscapableHandleScope::new(env.to_raw()) };
-        // SAFETY: `scope` is an `EscapableHandleScope` we just opened for
-        // `env` and hold across the call to `f` and the subsequent
-        // `scope.escape(...)`. The inferred `'b` is bounded by the borrow
-        // of `scope` that the closure transitively performs through the
-        // `ScopedCx`, so it cannot outlive the open scope. `'a` is the
-        // enclosing context's lifetime, which (by `Context<'a>`) outlives
-        // `'b`.
-        let cx = unsafe { ScopedCx::new(env) };
+        // SAFETY: as in execute_scoped, the child borrows the open guard.
+        let result = f(unsafe { ScopedCx::new(env, &scope) })?;
+        let local = unsafe { scope.escape(result.to_local()) };
+        drop(scope);
 
-        let escapee = unsafe { scope.escape(f(cx)?.to_local()) };
-
-        Ok(Handle::new_internal(unsafe {
-            V::from_local(self.env(), escapee)
-        }))
+        // Rebuild in the receiving scope. Any additional locals obtained by
+        // a value constructor here belong to the parent.
+        Ok(Handle::new_internal(unsafe { V::from_local(env, local) }))
     }
 
     fn try_catch<T, F>(&mut self, f: F) -> Result<T, Handle<'a, JsValue>>
