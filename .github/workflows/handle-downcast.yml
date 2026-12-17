@@ -1,0 +1,34 @@
+name: Handle downcast proof
+
+on:
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'verification/handle-downcast/**'
+      - '.github/workflows/handle-downcast.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: 1.100.0
+      - name: Install pinned Verus release
+        working-directory: ${{ runner.temp }}
+        env:
+          RELEASE: 0.2026.11.29.f823b28
+        run: |
+          curl -fsSL --retry 3 "https://github.com/verus-lang/verus/releases/download/release/$RELEASE/verus-$RELEASE-x86-linux.zip" -o verus.zip
+          echo '1cb9ec46bb68674a46697f1abb50b2471eda7bd91604cc5fca616821678acb16  verus.zip' | sha256sum -c -
+          unzip -q verus.zip
+          echo "$RUNNER_TEMP/verus-x86-linux" >> "$GITHUB_PATH"
+      - name: Verify downcast validity
+        run: verification/handle-downcast/check.sh
