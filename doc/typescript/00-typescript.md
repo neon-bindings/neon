@@ -112,7 +112,7 @@ of a hit available to Neon.
 ```rust
 use neon_ts_rs::prelude::*;
 
-#[derive(serde::Serialize, TS, TsDeclare)]
+#[derive(serde::Serialize, TS, DTS)]
 #[serde(rename_all = "camelCase")]
 struct SearchHit {
     doc_id: u32,
@@ -121,7 +121,7 @@ struct SearchHit {
 ```
 
 `TS` lets the Rust library [ts-rs](https://github.com/Aleph-Alpha/ts-rs)
-describe a hit in TypeScript. `TsDeclare` lets Neon include that description
+describe a hit in TypeScript. `DTS` lets Neon include that description
 in the single `.d.ts` file it generates for all the addon's exports.
 
 ```typescript

@@ -7,7 +7,7 @@
 A search engine can give JavaScript a hit as an ordinary object with
 two properties, `docId` and `score`. We want every function that takes
 or returns a hit to use the same TypeScript definition. The addon author
-derives `TS` and `TsDeclare` on the Rust struct. Neon can then use that
+derives `TS` and `DTS` on the Rust struct. Neon can then use that
 definition even in a function that takes a list of hits or accepts
 either a hit or a message.
 
@@ -98,7 +98,7 @@ Here is the complete example with type information.
 use neon_ts_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, TS, TsDeclare)]
+#[derive(Serialize, Deserialize, TS, DTS)]
 #[serde(rename_all = "camelCase")]
 struct SearchHit {
     doc_id: u32,
@@ -111,7 +111,7 @@ fn echo_hit(hit: SearchHit) -> SearchHit {
 }
 ```
 
-The new import brings `TS` and `TsDeclare` into scope. Why does one
+The new import brings `TS` and `DTS` into scope. Why does one
 struct need two derives for TypeScript? Consider these two lines from
 the addon's `.d.ts` file.
 
@@ -127,7 +127,7 @@ Deriving `TS` on `SearchHit` lets ts-rs read the fields and the
 Neon assembles one file for all the addon's exports and all the types
 those exports use. To write the second line, Neon needs
 a name to put in both the parameter and the return type. It also needs
-the definition on the first line. Deriving `TsDeclare` lets Neon ask
+the definition on the first line. Deriving `DTS` lets Neon ask
 `SearchHit` for its part of the file. The answer comes from the same
 `TS` implementation that ts-rs uses.
 
@@ -234,9 +234,9 @@ declared result promise a property that is actually absent.
 
 ## How we teach this
 
-> Derive `TS` and `TsDeclare` on each struct or enum the addon
+> Derive `TS` and `DTS` on each struct or enum the addon
 > exchanges as JSON. `TS` lets ts-rs describe the type in TypeScript.
-> `TsDeclare` lets Neon ask the type for its part of the addon's
+> `DTS` lets Neon ask the type for its part of the addon's
 > `.d.ts` file.
 
 What does JavaScript see? For a class instance, the answer is an

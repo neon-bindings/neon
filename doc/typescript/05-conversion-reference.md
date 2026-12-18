@@ -325,7 +325,7 @@ which serde rejects. A function returning `Result<T, E>` directly is
 
 ## JSON provider coverage
 
-[Chapter 2](02-json.md) derives `TS` and `TsDeclare` on
+[Chapter 2](02-json.md) derives `TS` and `DTS` on
 `SearchHit`. The second derive implements Neon's `TsJson` trait.
 A dependency, however, might supply just `TS`. This section describes
 what Neon can infer in either case.
@@ -344,7 +344,7 @@ applicable rule wins.
 The import `use neon_ts_rs::prelude::*;` serves two purposes.
 
 - In a module that defines data types, it brings the `TS` and
-  `TsDeclare` derives into scope.
+  `DTS` derives into scope.
 - In a module whose exports use types that implement only `TS`, it
   makes the second rule available by importing `TsJsonExt` anonymously.
   The narrower import `use neon_ts_rs::TsJsonExt as _;` also works.
@@ -367,7 +367,7 @@ The table assumes the adapter is in scope. The first column of
 declarations shows what happens if `SearchHit` comes from a crate that
 derives only `TS`. The second uses the type from Chapter 2.
 
-| Rust position | `TS` alone | `TS` and `TsDeclare` |
+| Rust position | `TS` alone | `TS` and `DTS` |
 |---|---|---|
 | `hit: SearchHit` in a `json` export | `hit: SearchHit` | `hit: SearchHit` |
 | `hit: Json<SearchHit>` | `hit: SearchHit` | `hit: SearchHit` |
@@ -427,7 +427,7 @@ If the addon also needs to use a hit inside `Either`, the shared crate
 can make `neon-ts-rs` an optional dependency enabled by a `neon` feature.
 
 ```rust
-#[cfg_attr(feature = "neon", derive(neon_ts_rs::TsDeclare))]
+#[cfg_attr(feature = "neon", derive(neon_ts_rs::DTS))]
 #[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchHit {
@@ -437,7 +437,7 @@ pub struct SearchHit {
 ```
 
 The application still gets its ts-rs definition. Enabling the feature
-adds `TsDeclare`. The existing `TS` derive and its options continue
+adds `DTS`. The existing `TS` derive and its options continue
 to work, including when the crate also uses ts-rs to generate its own
 files.
 

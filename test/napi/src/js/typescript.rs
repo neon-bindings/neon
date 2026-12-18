@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 // --- Stage 2: Derived types ---
 
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub doc_id: u32,
@@ -24,7 +24,7 @@ pub struct SearchResult {
     pub highlights: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Shape {
     Circle {
@@ -38,7 +38,7 @@ pub enum Shape {
     Point,
 }
 
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 pub struct Config {
     pub name: String,
     // `globalThis.`, because the file also declares a type named `Record` (see
@@ -181,7 +181,7 @@ fn ts_get_config() -> Config {
 // --- Stage 4: Extended enum representations ---
 
 // Externally tagged enum (serde default)
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 pub enum ExternalMsg {
     Quit,
     Echo(String),
@@ -189,7 +189,7 @@ pub enum ExternalMsg {
 }
 
 // Adjacently tagged enum
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 #[serde(tag = "type", content = "data")]
 pub enum ApiResponse {
     Success(String),
@@ -198,7 +198,7 @@ pub enum ApiResponse {
 }
 
 // Untagged enum
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 #[serde(untagged)]
 pub enum StringOrNumber {
     Str(String),
@@ -242,13 +242,13 @@ fn ts_get_any_value() -> serde_json::Value {
 // --- Stage 4b: Flatten and generics ---
 
 // Flatten: intersection types
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 pub struct Pagination {
     pub page: u32,
     pub per_page: u32,
 }
 
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 pub struct UserList {
     pub users: Vec<String>,
     #[serde(flatten)]
@@ -256,7 +256,7 @@ pub struct UserList {
 }
 
 // Generic struct
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 pub struct Envelope<T> {
     pub data: T,
     pub timestamp: f64,
@@ -367,7 +367,7 @@ fn ts_get_point() -> GeoPoint {
 // `IndexMap` has no `TsJson` impl, only `ts_rs::TS`. As a JSON payload it would
 // fall back to `unknown` (and drop `FieldDescriptor`) without the adapter's
 // `TsJsonExt` (brought into scope by `use neon_ts_rs::TsJsonExt as _;` above).
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 pub struct FieldDescriptor {
     pub name: String,
     pub required: bool,
@@ -524,7 +524,7 @@ impl Renamed {
 
 // A recursive type at a JSON boundary. Declarations are generated at module
 // init, so a collector that recursed forever here would crash `require()`.
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 pub struct TreeNode {
     pub label: String,
     pub children: Vec<TreeNode>,
@@ -678,7 +678,7 @@ fn ts_make_error_like() -> ErrorLike {
     ErrorLike
 }
 
-// A JSON data type deriving both `TS` and `TsDeclare`, so Neon can declare it
+// A JSON data type deriving both `TS` and `DTS`, so Neon can declare it
 // anywhere: when the whole value is JSON, and nested inside another Neon
 // conversion (`Either`), where `TS` alone would give `unknown`.
 mod both_derives {
@@ -687,7 +687,7 @@ mod both_derives {
     use neon_ts_rs::prelude::*;
     use serde::{Deserialize, Serialize};
 
-    #[derive(Serialize, Deserialize, TS, TsDeclare)]
+    #[derive(Serialize, Deserialize, TS, DTS)]
     #[serde(rename_all = "camelCase")]
     pub struct DeclaredHit {
         pub doc_id: u32,
@@ -936,7 +936,7 @@ fn ts_outcome() -> Outcome<AdapterOnly> {
 
 // A class that also has a JSON shape. In a `json` method, a reference
 // argument still borrows a class instance; only value arguments are JSON.
-#[derive(Clone, Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Clone, Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 #[ts(rename = "WireTally")]
 pub struct Tally {
     pub count: f64,
@@ -986,13 +986,13 @@ impl StaticNames {
 // hides its global for the whole file, so Neon keeps its references to those
 // globals qualified (`globalThis.Date`). The conformance rows for dates and
 // maps run against these declarations too.
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 #[ts(rename = "Date")]
 pub struct JsonDate {
     pub iso: String,
 }
 
-#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+#[derive(Serialize, Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
 #[ts(rename = "Record")]
 pub struct JsonRecord {
     pub id: f64,

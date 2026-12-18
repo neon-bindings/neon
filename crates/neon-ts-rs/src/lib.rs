@@ -3,14 +3,14 @@
 //!
 //! ts-rs describes your type in TypeScript, using its `TS` trait. Neon
 //! generates one declaration file (`.d.ts`) for all your exports, and
-//! [`TsDeclare`](macro@TsDeclare) is how it asks each type for its part of
+//! [`DTS`](macro@DTS) is how it asks each type for its part of
 //! that file. Derive both on every type you exchange as JSON, and import the
 //! [`prelude`] in each module that uses them:
 //!
 //! ```ignore
 //! use neon_ts_rs::prelude::*;
 //!
-//! #[derive(serde::Serialize, serde::Deserialize, TS, TsDeclare)]
+//! #[derive(serde::Serialize, serde::Deserialize, TS, DTS)]
 //! struct Options { limit: u32 }
 //!
 //! #[neon::export]
@@ -35,7 +35,7 @@
 //! (declared `field?: T`) alongside it:
 //!
 //! ```ignore
-//! #[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::TsDeclare)]
+//! #[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::DTS)]
 //! struct Hit {
 //!     #[serde(skip_serializing_if = "Option::is_none", default)]
 //!     score: Option<f64>,
@@ -48,7 +48,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use ts_rs::{Config, TypeVisitor, TS};
 
-pub use neon_ts_rs_macros::TsDeclare;
+pub use neon_ts_rs_macros::DTS;
 
 /// Everything a module needs to give its exports TypeScript types through
 /// ts-rs, in one import:
@@ -56,7 +56,7 @@ pub use neon_ts_rs_macros::TsDeclare;
 /// ```ignore
 /// use neon_ts_rs::prelude::*;
 ///
-/// #[derive(serde::Serialize, TS, TsDeclare)]
+/// #[derive(serde::Serialize, TS, DTS)]
 /// struct SearchHit {
 ///     id: u32,
 ///     score: f64,
@@ -69,18 +69,18 @@ pub use neon_ts_rs_macros::TsDeclare;
 /// It brings in:
 ///
 /// - ts-rs's `TS` derive, which describes your types in TypeScript.
-/// - The [`TsDeclare`](macro@TsDeclare) derive, which lets Neon include them
+/// - The [`DTS`](macro@DTS) derive, which lets Neon include them
 ///   in the declaration file it generates.
 /// - [`TsJsonExt`], anonymously, which lets Neon declare a type that only
 ///   implements `TS` (such as one from another crate) when the whole value is
 ///   JSON (`Json<T>`, `Option<Json<T>>`, or `#[neon::export(json)]`).
 pub mod prelude {
-    pub use crate::TsDeclare;
     pub use crate::TsJsonExt as _;
+    pub use crate::DTS;
     pub use ts_rs::TS;
 }
 
-/// Implementation detail for the `TsDeclare` derive. Re-exports the paths
+/// Implementation detail for the `DTS` derive. Re-exports the paths
 /// the generated impl references, so a consumer only needs `neon-ts-rs` (and
 /// `ts-rs`) in scope — never a direct dependency on `neon-typescript`.
 /// Not public API; do not use directly.

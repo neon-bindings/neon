@@ -26,7 +26,7 @@ use neon::types::extract::Json;
 use neon_ts_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, TS, TsDeclare)]
+#[derive(Serialize, Deserialize, TS, DTS)]
 #[serde(rename_all = "camelCase")]
 struct SearchHit {
     doc_id: u32,
@@ -62,7 +62,7 @@ the method calls that describe those conversions without invoking
 
 | Stage | What happens to `lookup` | Implementation |
 |---|---|---|
-| Expansion of `TS` and `TsDeclare` | ts-rs describes `SearchHit` and the adapter makes the description available to Neon. | `ts-rs`, `neon-ts-rs-macros` and `neon-ts-rs` |
+| Expansion of `TS` and `DTS` | ts-rs describes `SearchHit` and the adapter makes the description available to Neon. | `ts-rs`, `neon-ts-rs-macros` and `neon-ts-rs` |
 | Expansion of `#[neon::export]` | The macro records the exported name, parameter names and code to describe each type. | `crates/neon-macros/src/ts.rs`, `export/` and `class/` |
 | Type checking | Rust sees through `Lookup<SearchHit>` and resolves the methods that can describe `SearchHit`. | `crates/neon/src/typescript/dispatch.rs` |
 | Linking | The description of `lookup` joins the descriptions from other modules. | `TYPE_METADATA` in `crates/neon/src/macro_internal/mod.rs` |
@@ -92,9 +92,9 @@ are interpreted by ts-rs.
 
 ### The bridge derive
 
-The **bridge derive**, `neon_ts_rs::TsDeclare`, implements `TsJson`
+The **bridge derive**, `neon_ts_rs::DTS`, implements `TsJson`
 by delegating to the type's `TS` implementation. The two names reflect
-two ways of looking at the same code. An addon author uses `TsDeclare`
+two ways of looking at the same code. An addon author uses `DTS`
 to contribute a type to Neon's declaration file. A maintainer working
 on the `Json<T>` conversion looks for `T: TsJson`, just as a maintainer
 working on bare arguments looks for `TsFromJs`.
@@ -288,7 +288,7 @@ fallback still needs an extra borrow. The bare probes `TsFromJsProbe`
 and `TsIntoJsProbe` have only the first and last choices because a JSON
 provider has no information about bare conversions.
 
-For `lookup` both of the first two candidates apply. `TsDeclare`
+For `lookup` both of the first two candidates apply. `DTS`
 supplies the `TsJson` implementation, so the first wins. Its methods
 delegate to ts-rs. The same implementation lets the description of
 `Either<Json<SearchHit>, String>` use `SearchHit` as the left side of

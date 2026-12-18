@@ -24,7 +24,7 @@ can ask them for and why an addon sometimes needs an import.
 |---|---|---|
 | `neon-typescript` | The `TsJson` trait, built-in descriptions, declaration collection and the shared type used to look up a provider | Neither Neon nor serde nor a generator |
 | `neon` and its export macros | Describe Neon's conversions, decide how each position crosses the boundary and assemble the file | `neon-typescript` when generation is enabled |
-| `neon-ts-rs` and its macros | Provide `TsDeclare`, connect ts-rs types to `TsJson` and collect the declarations they use | `neon-typescript` and ts-rs |
+| `neon-ts-rs` and its macros | Provide `DTS`, connect ts-rs types to `TsJson` and collect the declarations they use | `neon-typescript` and ts-rs |
 | Addon | Choose a provider, configure serialization and supply any overrides | Neon and whichever providers it uses |
 
 ### Why Neon delegates the interpretation of serde attributes
@@ -106,7 +106,7 @@ Types referenced only through that parameter can disappear from the
 declaration file. Rust counts the generated use of the import, so
 an unused import warning is reliable.
 
-For a type the addon owns, deriving `TsDeclare` makes the description
+For a type the addon owns, deriving `DTS` makes the description
 available wherever the type is used. The cost is an adapter dependency
 in the crate that defines it. [Shared types crates](05-conversion-reference.md#a-shared-types-crate)
 can keep that dependency optional.
@@ -134,7 +134,7 @@ intricate set of generated Rust method calls.
 | How faithfully can TypeScript describe arrays, buffers and objects? | [13–14](#13-distinguish-copies-from-handles) |
 | What precision is possible for JSON and class identity? | [15–16](#15-use-the-serialized-representation-for-numbers-and-keys) |
 | Which work belongs to the Rust compiler, and which can wait until the file is requested? | [17–18](#17-let-rust-resolve-the-whole-type) |
-| Why derive both `TS` and `TsDeclare` on JSON data types? | [19](#19-describe-a-json-type-once) |
+| Why derive both `TS` and `DTS` on JSON data types? | [19](#19-describe-a-json-type-once) |
 
 ### 1. Return declaration text first
 
@@ -198,7 +198,7 @@ Two other designs had higher costs.
 
 ### 5. Import the adapter where it is used
 
-The prelude groups `TS` and `TsDeclare` with the anonymous import
+The prelude groups `TS` and `DTS` with the anonymous import
 `pub use crate::TsJsonExt as _;`. The module that defines a data type
 can bring both derives into scope with `use neon_ts_rs::prelude::*;`.
 If the type moves to another module, the derives and the import go
@@ -219,8 +219,8 @@ Three ways to hide the import had drawbacks.
   crate-wide configuration to set once in Rust.
 - An adapter-specific export macro or marker would repeat the choice for
   every export.
-- A single `use neon_ts_rs::TsDeclare;` could import a derive and an
-  extension trait in different namespaces. A bound of `T: TsDeclare`
+- A single `use neon_ts_rs::DTS;` could import a derive and an
+  extension trait in different namespaces. A bound of `T: DTS`
   would then refer to the extension trait, even though the derive
   implements `TsJson`. Naming the extension trait `TsJsonExt` keeps
   that distinction visible.
@@ -274,10 +274,10 @@ The `Json` in `TsJson` identifies the Neon conversion. Consider
 `Option<u32>`. As JSON its type is `number | null`. As a bare
 argument it accepts `number | null | undefined`, and as a bare result
 it produces `number | undefined`. Calling just the first trait
-`TsDeclare` would suggest that it gave the declaration for all three
+`DTS` would suggest that it gave the declaration for all three
 uses.
 
-The derive has a different audience. An addon author sees `TsDeclare`
+The derive has a different audience. An addon author sees `DTS`
 next to `TS`. Its name says what it adds to the existing ts-rs
 description of the type. It makes that description available to Neon's
 declaration generator. [Decision 19](#19-describe-a-json-type-once)
@@ -464,7 +464,7 @@ Should the author have to go back and edit the definition of
 `SearchHit`? The JSON for a hit is exactly the same in all three
 functions.
 
-Deriving `TS` and `TsDeclare` together lets the author decide how to
+Deriving `TS` and `DTS` together lets the author decide how to
 describe a hit before knowing all the places the addon will use one.
 The two derives share a single description. ts-rs can use it to write
 its own files. Neon can use it alongside the other types that appear
@@ -522,7 +522,7 @@ orphan rules prevent the adapter from providing that blanket
 implementation. The [bridge derive](04-generation.md#the-bridge-derive)
 can implement `TsJson` in the crate that owns the data type.
 
-#### Why call the derive `TsDeclare`?
+#### Why call the derive `DTS`?
 
 We first named the derive `TsJson` after the trait it implements.
 Alongside `TS` that name made the two sound redundant. With its
@@ -531,13 +531,21 @@ representation of a hit. It even has a `TS::decl` method and can
 write declarations to `.ts` files.
 
 The contribution specific to Neon is the type's part of the addon's
-declaration file, the “d” in `.d.ts`. `TsDeclare` names that job and
-reads as a verb alongside `Serialize` and `Deserialize`. There is
-precedent for a derive having a different name from the trait it
+declaration file. `DTS` names that file, which authors already know by
+its extension, and pairs with `TS`:
+
+- `TS` defines the type in TypeScript.
+- `DTS` lets Neon generate a `.d.ts` file with the type.
+
+Like ts-rs's `TS`, the name is an initialism written in capitals. There
+is precedent for a derive having a different name from the trait it
 implements. In strum, `EnumIter` implements `IntoEnumIterator`.
 
-We also considered three other names.
+We also considered four other names.
 
+- `TsDeclare` named the job, the “d” in `.d.ts`, and read as a verb
+  alongside `Serialize` and `Deserialize`. In review it proved less
+  intuitive than naming the file itself.
 - `NeonTs` identifies the library but leaves it unclear why the type
   also needs ts-rs.
 - `TsDisplay` suggests formatting a value, like `std::fmt::Display`.
@@ -549,10 +557,10 @@ We also considered three other names.
 
 **Rust API.** The three traits, `generate()` and macro attributes follow
 the semver guarantees of their defining crates. The adapter versions
-the `TsDeclare` derive and `TsJsonExt` together. Metadata
+the `DTS` derive and `TsJsonExt` together. Metadata
 under `macro_internal` can change in any release.
 
-**Existing ts-rs users.** Adding `TsDeclare` to a type that already
+**Existing ts-rs users.** Adding `DTS` to a type that already
 derives `TS` leaves the JavaScript values accepted and produced by
 the addon unchanged. Declarations can become more precise. For
 `display` the parameter changes from `unknown` to `SearchHit | string`,
@@ -577,7 +585,7 @@ suite's compiler version.
 ### Delivery sequence
 
 1. Define `TsJson` and its built-in implementations, then supply an
-   in-tree ts-rs adapter with collection, the `TsDeclare` bridge
+   in-tree ts-rs adapter with collection, the `DTS` bridge
    derive and the extension trait.
 2. Describe Neon's bare conversions alongside their implementations, add
    box brands and probes, and expose generation through Rust and JavaScript.

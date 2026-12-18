@@ -1099,7 +1099,7 @@ describe("TypeScript declaration generation", () => {
     );
   });
 
-  it("declares a type deriving TS and TsDeclare in every position", () => {
+  it("declares a type deriving TS and DTS in every position", () => {
     for (const expected of [
       "export type DeclaredHit = { docId: number, score: number | null, };",
       // Nested inside another Neon conversion, it's still declared.
