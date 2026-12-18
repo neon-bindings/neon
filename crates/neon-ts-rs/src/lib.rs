@@ -1,16 +1,14 @@
 //! ts-rs adapter for Neon: lets Neon declare the data types an addon
 //! exchanges as JSON, using the TypeScript that ts-rs generates for them.
 //!
-//! ts-rs describes your type in TypeScript, using its `TS` trait. Neon
-//! generates one declaration file (`.d.ts`) for all your exports, and
-//! [`DTS`](macro@DTS) is how it asks each type for its part of
-//! that file. Derive both on every type you exchange as JSON, and import the
-//! [`prelude`] in each module that uses them:
+//! ts-rs describes your types in TypeScript, using its `TS` trait. Derive it on
+//! every type you exchange as JSON, and import the [`prelude`] in each module
+//! with exports that use them:
 //!
 //! ```ignore
 //! use neon_ts_rs::prelude::*;
 //!
-//! #[derive(serde::Serialize, serde::Deserialize, TS, DTS)]
+//! #[derive(serde::Serialize, serde::Deserialize, TS)]
 //! struct Options { limit: u32 }
 //!
 //! #[neon::export]
@@ -18,9 +16,11 @@
 //! ```
 //!
 //! Neon can declare the type wherever it appears, including nested inside
-//! another Neon conversion, such as one side of an `Either`, as long as the
-//! exporting module imports the prelude (see [`UseTsRs`]). So can a type you
+//! another Neon conversion, such as one side of an `Either`. So can a type you
 //! can't derive on, such as one from another crate, if it implements `TS`.
+//!
+//! The import is what tells Neon to use ts-rs (see [`UseTsRs`]): in a module
+//! without it, a type that only implements `TS` is declared `unknown`.
 //!
 //! # Pitfall: `skip_serializing_if` without `default`
 //!
@@ -31,7 +31,7 @@
 //! (declared `field?: T`) alongside it:
 //!
 //! ```ignore
-//! #[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::DTS)]
+//! #[derive(serde::Serialize, ts_rs::TS)]
 //! struct Hit {
 //!     #[serde(skip_serializing_if = "Option::is_none", default)]
 //!     score: Option<f64>,
@@ -47,15 +47,13 @@ use neon_typescript::JsonProvider;
 
 use ts_rs::{Config, TypeVisitor, TS};
 
-pub use neon_ts_rs_macros::DTS;
-
 /// Everything a module needs to give its exports TypeScript types through
 /// ts-rs, in one import:
 ///
 /// ```ignore
 /// use neon_ts_rs::prelude::*;
 ///
-/// #[derive(serde::Serialize, TS, DTS)]
+/// #[derive(serde::Serialize, TS)]
 /// struct SearchHit {
 ///     id: u32,
 ///     score: f64,
@@ -68,24 +66,12 @@ pub use neon_ts_rs_macros::DTS;
 /// It brings in:
 ///
 /// - ts-rs's `TS` derive, which describes your types in TypeScript.
-/// - The [`DTS`](macro@DTS) derive, which lets Neon include them
-///   in the declaration file it generates.
-/// - [`UseTsRs`], anonymously, which lets Neon declare any type that
-///   implements `TS` (such as one from another crate), wherever it's
-///   exchanged as JSON.
+/// - [`UseTsRs`], anonymously, which tells Neon to declare any type that
+///   implements `TS` (such as one from another crate) through ts-rs, wherever
+///   it's exchanged as JSON.
 pub mod prelude {
     pub use crate::UseTsRs as _;
-    pub use crate::DTS;
     pub use ts_rs::TS;
-}
-
-/// Implementation detail for the `DTS` derive. Re-exports the paths
-/// the generated impl references, so a consumer only needs `neon-ts-rs` (and
-/// `ts-rs`) in scope — never a direct dependency on `neon-typescript`.
-/// Not public API; do not use directly.
-#[doc(hidden)]
-pub mod __private {
-    pub use neon_typescript::TsJson;
 }
 
 fn cfg() -> Config {

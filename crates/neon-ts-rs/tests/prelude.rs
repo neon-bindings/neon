@@ -1,5 +1,5 @@
-//! `use neon_ts_rs::prelude::*;` alone is enough: it brings in the `TS` and
-//! `DTS` derives and selects the ts-rs provider.
+//! `use neon_ts_rs::prelude::*;` alone is enough: it brings in the `TS`
+//! derive and selects the ts-rs provider.
 
 // The `(&probe)` borrow mirrors the macro-emitted call shape.
 #![allow(clippy::needless_borrow)]
@@ -20,12 +20,6 @@ struct OnlyTs {
     field: u32,
 }
 
-// Both derives, from the prelude.
-#[derive(serde::Serialize, TS, DTS)]
-struct Bridged {
-    field: u32,
-}
-
 #[test]
 fn prelude_selects_the_ts_rs_provider() {
     let provider = (&ProviderProbe).neon_ts_provider();
@@ -33,9 +27,4 @@ fn prelude_selects_the_ts_rs_provider() {
     assert_eq!((&probe).neon_ts_type_of(), "OnlyTs");
     let probe = probe_for::<Vec<OnlyTs>, _>(provider);
     assert_eq!((&probe).neon_ts_type_of(), "Array<OnlyTs>");
-}
-
-#[test]
-fn prelude_provides_the_bridge_derive() {
-    assert_eq!(<Bridged as neon_typescript::TsJson>::ts_json(), "Bridged");
 }

@@ -1,10 +1,12 @@
-//! Integration test for `DTS`, which bridges ts-rs to `neon_typescript::TsJson`.
+//! Integration tests for `TsRs`, the ts-rs JSON provider, which describes any
+//! type that implements `ts_rs::TS`.
 
 use std::collections::BTreeMap;
 
-use neon_typescript::TsJson;
+use neon_ts_rs::TsRs;
+use neon_typescript::JsonProvider;
 
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 struct SearchResult {
     doc_id: u32,
@@ -14,13 +16,16 @@ struct SearchResult {
 
 #[test]
 fn ts_json_is_type_name() {
-    assert_eq!(<SearchResult as TsJson>::ts_json(), "SearchResult");
+    assert_eq!(
+        <TsRs as JsonProvider<SearchResult>>::ts_json(),
+        "SearchResult"
+    );
 }
 
 #[test]
 fn ts_json_collect_produces_camel_case_decl() {
     let mut decls: BTreeMap<String, String> = BTreeMap::new();
-    <SearchResult as TsJson>::ts_json_collect(&mut decls);
+    <TsRs as JsonProvider<SearchResult>>::ts_json_collect(&mut decls);
 
     let decl = decls
         .get("SearchResult")
@@ -32,8 +37,8 @@ fn ts_json_collect_produces_camel_case_decl() {
     );
 }
 
-// A generic type to exercise the derive's generics handling.
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+// A generic type.
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 struct Wrapper<T: ts_rs::TS> {
     inner: T,
 }
@@ -41,7 +46,7 @@ struct Wrapper<T: ts_rs::TS> {
 #[test]
 fn generic_type_compiles_and_collects() {
     let mut decls: BTreeMap<String, String> = BTreeMap::new();
-    <Wrapper<SearchResult> as TsJson>::ts_json_collect(&mut decls);
+    <TsRs as JsonProvider<Wrapper<SearchResult>>>::ts_json_collect(&mut decls);
     assert!(decls.contains_key("Wrapper"));
     // The transitive dependency should be collected too.
     assert!(decls.contains_key("SearchResult"));
@@ -49,18 +54,18 @@ fn generic_type_compiles_and_collects() {
 
 // Recursive types must not send the collector into infinite recursion (it
 // would overflow the stack at addon load, since generation runs at module init).
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 struct TreeNode {
     label: String,
     children: Vec<TreeNode>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 struct Ping {
     pong: Option<Box<Pong>>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 struct Pong {
     ping: Option<Box<Ping>>,
 }
@@ -68,36 +73,36 @@ struct Pong {
 #[test]
 fn recursive_types_terminate() {
     let mut decls: BTreeMap<String, String> = BTreeMap::new();
-    <TreeNode as TsJson>::ts_json_collect(&mut decls);
+    <TsRs as JsonProvider<TreeNode>>::ts_json_collect(&mut decls);
     assert!(decls.contains_key("TreeNode"));
 
     let mut decls: BTreeMap<String, String> = BTreeMap::new();
-    <Ping as TsJson>::ts_json_collect(&mut decls);
+    <TsRs as JsonProvider<Ping>>::ts_json_collect(&mut decls);
     assert!(decls.contains_key("Ping"));
     assert!(decls.contains_key("Pong"));
 }
 
 // Each instantiation of a generic type must contribute its own arguments, even
 // once the generic declaration itself has been collected.
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 struct Pair<A: ts_rs::TS, B: ts_rs::TS> {
     a: A,
     b: B,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 struct Inner1 {
     x: u32,
 }
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 struct Inner2 {
     x: u32,
 }
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 struct Inner3 {
     x: u32,
 }
-#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, serde::Deserialize, ts_rs::TS)]
 struct Inner4 {
     x: u32,
 }
@@ -105,26 +110,29 @@ struct Inner4 {
 #[test]
 fn every_generic_instantiation_collects_its_arguments() {
     let mut decls: BTreeMap<String, String> = BTreeMap::new();
-    <Pair<Inner1, Inner2> as TsJson>::ts_json_collect(&mut decls);
-    <Pair<Inner3, Inner4> as TsJson>::ts_json_collect(&mut decls);
+    <TsRs as JsonProvider<Pair<Inner1, Inner2>>>::ts_json_collect(&mut decls);
+    <TsRs as JsonProvider<Pair<Inner3, Inner4>>>::ts_json_collect(&mut decls);
     for name in ["Pair", "Inner1", "Inner2", "Inner3", "Inner4"] {
         assert!(decls.contains_key(name), "missing {name}: {decls:?}");
     }
 }
 
-// A lifetime-parameterized type (e.g. one borrowing a `&'a str`). The bridge
+// A lifetime-parameterized type (e.g. one borrowing a `&'a str`). The provider
 // applies to its `'static` instantiation, which is what the export macros
 // probe (they rewrite lifetimes to `'static`).
-#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, ts_rs::TS)]
 struct Borrowed<'a> {
     name: &'a str,
 }
 
 #[test]
-fn lifetime_parameterized_type_bridges() {
-    assert_eq!(<Borrowed<'static> as TsJson>::ts_json(), "Borrowed");
+fn lifetime_parameterized_type_is_described() {
+    assert_eq!(
+        <TsRs as JsonProvider<Borrowed<'static>>>::ts_json(),
+        "Borrowed"
+    );
     let mut decls: BTreeMap<String, String> = BTreeMap::new();
-    <Borrowed<'static> as TsJson>::ts_json_collect(&mut decls);
+    <TsRs as JsonProvider<Borrowed<'static>>>::ts_json_collect(&mut decls);
     assert!(decls["Borrowed"].contains("name: string"), "{decls:?}");
 }
 
@@ -143,7 +151,7 @@ mod second {
     }
 }
 
-#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::DTS)]
+#[derive(serde::Serialize, ts_rs::TS)]
 struct BothConfigs {
     first: first::Config,
     second: second::Config,
@@ -152,7 +160,7 @@ struct BothConfigs {
 #[test]
 fn same_named_types_are_recorded_as_a_conflict() {
     let mut decls: BTreeMap<String, String> = BTreeMap::new();
-    <BothConfigs as TsJson>::ts_json_collect(&mut decls);
+    <TsRs as JsonProvider<BothConfigs>>::ts_json_collect(&mut decls);
 
     let conflict = decls
         .get(&format!("{}Config", neon_typescript::CONFLICT_PREFIX))
@@ -165,15 +173,18 @@ fn same_named_types_are_recorded_as_a_conflict() {
     assert!(versions.iter().any(|d| d.contains("b: string")));
 }
 
-// The bridge's impl is bounded by the type's own `TS` impl, not by `T: TS` on
-// each parameter, so a `TS` impl with extra bounds still bridges.
-#[derive(serde::Serialize, ts_rs::TS, neon_ts_rs::DTS)]
+// The provider's impl is bounded by the type's own `TS` impl, so a `TS` impl
+// with extra bounds is still described.
+#[derive(serde::Serialize, ts_rs::TS)]
 #[ts(bound = "T: ts_rs::TS + Clone")]
 struct NeedsClone<T> {
     value: T,
 }
 
 #[test]
-fn bridge_follows_the_ts_impl_bounds() {
-    assert_eq!(<NeedsClone<u32> as TsJson>::ts_json(), "NeedsClone<number>");
+fn provider_follows_the_ts_impl_bounds() {
+    assert_eq!(
+        <TsRs as JsonProvider<NeedsClone<u32>>>::ts_json(),
+        "NeedsClone<number>"
+    );
 }

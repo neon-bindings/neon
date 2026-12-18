@@ -1,12 +1,13 @@
-//! The `TsJson` trait: Neon's minimal, stable contract for describing the
-//! TypeScript type of a Rust value **as serialized to JSON** by serde_json.
-//! Deliberately tiny and dependency-free.
+//! Neon's minimal, stable contract for describing the TypeScript type of a
+//! Rust value **as serialized to JSON** by serde_json. Deliberately tiny and
+//! dependency-free.
 //!
-//! This is the trait third-party generator adapters (e.g. `neon-ts-rs`)
-//! implement. It describes only the JSON boundary (`Json<T>` and
-//! `#[neon::export(json)]`); the TypeScript types of Neon's own bare
-//! conversions (`TryFromJs` / `TryIntoJs`) are described by separate traits in
-//! `neon` itself.
+//! [`TsJson`] describes the standard library's types. A third-party type
+//! generator's adapter (e.g. `neon-ts-rs`) defines a [`JsonProvider`]
+//! instead, which describes every type its generator does. Both describe only
+//! the JSON boundary (`Json<T>` and `#[neon::export(json)]`); the TypeScript
+//! types of Neon's own bare conversions (`TryFromJs` / `TryIntoJs`) are
+//! described by separate traits in `neon` itself.
 
 use std::borrow::Cow;
 use std::cell::RefCell;

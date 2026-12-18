@@ -1,5 +1,5 @@
 ---
-applyTo: "crates/neon/src/typescript.rs,crates/neon/src/macro_internal/**,crates/neon-macros/src/ts.rs,crates/neon-macros/src/name.rs,crates/neon-macros/src/class/**,crates/neon-macros/src/export/**,crates/neon-typescript/**,crates/neon-ts-rs/**,crates/neon-ts-rs-macros/**,test/napi/lib/conformance.js,test/napi/src/js/conformance.rs,test/napi/lib/typescript.js,test/napi/src/js/typescript.rs,doc/typescript/**"
+applyTo: "crates/neon/src/typescript.rs,crates/neon/src/macro_internal/**,crates/neon-macros/src/ts.rs,crates/neon-macros/src/name.rs,crates/neon-macros/src/class/**,crates/neon-macros/src/export/**,crates/neon-typescript/**,crates/neon-ts-rs/**,test/napi/lib/conformance.js,test/napi/src/js/conformance.rs,test/napi/lib/typescript.js,test/napi/src/js/typescript.rs,doc/typescript/**"
 excludeAgent: "coding-agent"
 ---
 

@@ -427,19 +427,9 @@ dependencies = [
 name = "neon-ts-rs"
 version = "0.1.0"
 dependencies = [
- "neon-ts-rs-macros",
  "neon-typescript",
  "serde",
  "ts-rs",
-]
-
-[[package]]
-name = "neon-ts-rs-macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.101",
 ]
 
 [[package]]

@@ -63,8 +63,9 @@ use crate::types::extract::Json;
 /// for [`Json<T>`](crate::types::extract::Json) and `#[neon::export(json)]`).
 ///
 /// The trait and its implementations for standard-library types live in the
-/// [`neon-typescript`](neon_typescript) crate, so that generator adapters (e.g.
-/// `neon-ts-rs`) can implement it without depending on `neon`.
+/// [`neon-typescript`](neon_typescript) crate, along with
+/// [`JsonProvider`](neon_typescript::JsonProvider), which type-generator
+/// adapters (e.g. `neon-ts-rs`) implement without depending on `neon`.
 pub use neon_typescript::TsJson;
 
 // ——— Bare conversion traits ———

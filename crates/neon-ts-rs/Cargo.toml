@@ -8,8 +8,6 @@ repository = "https://github.com/neon-bindings/neon"
 
 [dependencies]
 neon-typescript = { version = "0.1.0", path = "../neon-typescript" }
-# Exact pin: the derive emits paths into this crate, so the two must match.
-neon-ts-rs-macros = { version = "=0.1.0", path = "../neon-ts-rs-macros" }
 ts-rs = "12"
 
 [dev-dependencies]
