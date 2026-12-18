@@ -1766,13 +1766,13 @@ fn generate_ts_class_metadata(
     };
 
     quote::quote! {
-        impl neon::macro_internal::TsFromJs for #class_ident {
+        impl<__P> neon::macro_internal::TsFromJs<__P> for #class_ident {
             fn ts_from_js() -> std::borrow::Cow<'static, str> {
                 std::borrow::Cow::Borrowed(#ts_class_type)
             }
         }
 
-        impl neon::macro_internal::TsIntoJs for #class_ident {
+        impl<__P> neon::macro_internal::TsIntoJs<__P> for #class_ident {
             fn ts_into_js() -> std::borrow::Cow<'static, str> {
                 std::borrow::Cow::Borrowed(#ts_class_type)
             }

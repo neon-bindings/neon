@@ -1,5 +1,5 @@
 //! `use neon_ts_rs::prelude::*;` alone is enough: it brings in the `TS` and
-//! `DTS` derives and makes the `TsJsonExt` rung of the JSON probe visible.
+//! `DTS` derives and selects the ts-rs provider.
 
 // The `(&probe)` borrow mirrors the macro-emitted call shape.
 #![allow(clippy::needless_borrow)]
@@ -7,7 +7,12 @@
 use std::marker::PhantomData;
 
 use neon_ts_rs::prelude::*;
-use neon_typescript::TsJsonProbe;
+use neon_typescript::{ProvidedJson as _, ProviderProbe, TsJsonProbe};
+
+/// The probe for `T` at an export whose provider is `provider`.
+fn probe_for<T: ?Sized, P>(_provider: PhantomData<P>) -> TsJsonProbe<T, P> {
+    TsJsonProbe::new()
+}
 
 // Only `TS`, from the prelude.
 #[derive(serde::Serialize, TS)]
@@ -22,10 +27,11 @@ struct Bridged {
 }
 
 #[test]
-fn prelude_enables_the_ts_rs_rung() {
-    let probe = TsJsonProbe::<OnlyTs>(PhantomData);
+fn prelude_selects_the_ts_rs_provider() {
+    let provider = (&ProviderProbe).neon_ts_provider();
+    let probe = probe_for::<OnlyTs, _>(provider);
     assert_eq!((&probe).neon_ts_type_of(), "OnlyTs");
-    let probe = TsJsonProbe::<Vec<OnlyTs>>(PhantomData);
+    let probe = probe_for::<Vec<OnlyTs>, _>(provider);
     assert_eq!((&probe).neon_ts_type_of(), "Array<OnlyTs>");
 }
 

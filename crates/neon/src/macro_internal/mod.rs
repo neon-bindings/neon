@@ -80,7 +80,7 @@ pub use crate::typescript::{
     TsFromJs, TsIntoJs,
 };
 #[cfg(feature = "typescript")]
-pub use neon_typescript::{TsJsonFallback, TsJsonProbe};
+pub use neon_typescript::{ProviderProbe, TsJsonFallback, TsJsonProbe};
 
 // ——— TypeScript metadata ———
 //

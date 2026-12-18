@@ -664,9 +664,9 @@ describe("TypeScript declaration generation", () => {
     );
   });
 
-  it("resolves a foreign JSON payload through ts-rs (TsJsonExt)", () => {
+  it("resolves a foreign JSON payload through ts-rs (UseTsRs)", () => {
     // IndexMap has no `TsJson` impl, only `ts_rs::TS`. With
-    // `use neon_ts_rs::TsJsonExt as _;` in scope, it renders through ts-rs (a
+    // `use neon_ts_rs::UseTsRs as _;` in scope, it renders through ts-rs (a
     // mapped type over FieldDescriptor) instead of falling back to `unknown`.
     assert.ok(
       declarations.includes("tsIndexMap()"),
@@ -1099,13 +1099,17 @@ describe("TypeScript declaration generation", () => {
     );
   });
 
-  it("declares a type deriving TS and DTS in every position", () => {
+  it("declares a type deriving only TS in every position", () => {
     for (const expected of [
       "export type DeclaredHit = { docId: number, score: number | null, };",
       // Nested inside another Neon conversion, it's still declared.
       "export declare function tsDeclaredDisplay(result: DeclaredHit | string): string;",
-      // Containers are spelled by Neon's own descriptions.
-      "export declare function tsDeclaredBest(hits: DeclaredHit[]): DeclaredHit | null;",
+      // A container of it is spelled by ts-rs.
+      "export declare function tsDeclaredBest(hits: Array<DeclaredHit>): DeclaredHit | null;",
+      // So is a foreign type, nested.
+      "export declare function tsForeignNested(fields: { [key in string]: FieldDescriptor } | boolean): boolean;",
+      // Without the adapter's import, nested, it's `unknown`.
+      "export declare function tsNoAdapterNested(hit: unknown): string;",
     ]) {
       assert.ok(
         declarations.includes(expected),

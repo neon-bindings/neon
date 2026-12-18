@@ -4,7 +4,8 @@
 //! runs at that position:
 //!
 //! - **JSON** (`#[neon::export(json)]`, or a top-level `Json<T>`): the payload's
-//!   serde_json type, via `TsJson` (and an adapter's `TsJsonExt`, if imported).
+//!   serde_json type, via `TsJson` (or the JSON provider of an adapter, such as
+//!   `neon-ts-rs`, if imported).
 //! - **Bare argument**: the values `TryFromJs` accepts, via `TsFromJs`.
 //! - **Bare return**: the value `TryIntoJs` produces, via `TsIntoJs`.
 //!
@@ -154,16 +155,26 @@ fn describe(ty: &syn::Type, json: bool, position: Position, peel: Peel) -> TsTok
 /// in.
 ///
 /// Every step is an autoref-specialized method call, `(&stage).step()`, so the
-/// chain names only `ty` itself; each step's result type is inferred.
+/// chain names only `ty` itself; each step's result type is inferred. The last
+/// step also takes the export's JSON provider, which is selected first, by
+/// what the export's module imports (see `neon_typescript::ProviderProbe`).
 fn dispatch_chain(ty: &syn::Type, steps: &[&str]) -> TsTokens {
     let mut chain = quote::quote!(neon::macro_internal::Shape::<#ty>::new());
-    for step in steps {
+    for (i, step) in steps.iter().enumerate() {
         let step = syn::Ident::new(step, proc_macro2::Span::call_site());
-        chain = quote::quote!((&#chain).#step());
+        chain = if i + 1 == steps.len() {
+            quote::quote!((&#chain).#step(__provider))
+        } else {
+            quote::quote!((&#chain).#step())
+        };
     }
+    let provider = quote::quote! {
+        let __provider = (&neon::macro_internal::ProviderProbe).neon_ts_provider();
+    };
     (
         quote::quote!(|| {
             use neon::macro_internal::dispatch_prelude::*;
+            #provider
             let (__probe, __suffix) = #chain;
             let __ts: std::borrow::Cow<'static, str> = (&__probe).neon_ts_type_of();
             if __suffix.is_empty() {
@@ -174,6 +185,7 @@ fn dispatch_chain(ty: &syn::Type, steps: &[&str]) -> TsTokens {
         }),
         quote::quote!(|decls| {
             use neon::macro_internal::dispatch_prelude::*;
+            #provider
             let (__probe, _) = #chain;
             (&__probe).neon_ts_collect_of(decls)
         }),

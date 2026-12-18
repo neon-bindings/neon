@@ -17,14 +17,10 @@
 //! fn search(query: String, options: Option<Json<Options>>) -> Json<Vec<String>> { /* … */ }
 //! ```
 //!
-//! With both derives, Neon can declare the type wherever it appears, including
-//! nested inside another Neon conversion, such as one side of an `Either`.
-//!
-//! A type you can't derive on, such as one from another crate, is still
-//! declared through ts-rs if it implements `TS`, whenever the whole value is
-//! JSON (`Json<T>`, `Option<Json<T>>`, or `#[neon::export(json)]`), as long as
-//! the exporting module imports the prelude (see [`TsJsonExt`]). Nested inside
-//! another Neon conversion, it's `unknown`.
+//! Neon can declare the type wherever it appears, including nested inside
+//! another Neon conversion, such as one side of an `Either`, as long as the
+//! exporting module imports the prelude (see [`UseTsRs`]). So can a type you
+//! can't derive on, such as one from another crate, if it implements `TS`.
 //!
 //! # Pitfall: `skip_serializing_if` without `default`
 //!
@@ -45,6 +41,9 @@
 use std::any::TypeId;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
+use std::marker::PhantomData;
+
+use neon_typescript::JsonProvider;
 
 use ts_rs::{Config, TypeVisitor, TS};
 
@@ -71,11 +70,11 @@ pub use neon_ts_rs_macros::DTS;
 /// - ts-rs's `TS` derive, which describes your types in TypeScript.
 /// - The [`DTS`](macro@DTS) derive, which lets Neon include them
 ///   in the declaration file it generates.
-/// - [`TsJsonExt`], anonymously, which lets Neon declare a type that only
-///   implements `TS` (such as one from another crate) when the whole value is
-///   JSON (`Json<T>`, `Option<Json<T>>`, or `#[neon::export(json)]`).
+/// - [`UseTsRs`], anonymously, which lets Neon declare any type that
+///   implements `TS` (such as one from another crate), wherever it's
+///   exchanged as JSON.
 pub mod prelude {
-    pub use crate::TsJsonExt as _;
+    pub use crate::UseTsRs as _;
     pub use crate::DTS;
     pub use ts_rs::TS;
 }
@@ -95,41 +94,51 @@ fn cfg() -> Config {
     Config::default().with_large_int("number")
 }
 
-/// Lets Neon describe **any ts-rs type in a JSON position**: the payload of a
-/// `Json<T>` or `Option<Json<T>>` argument or return value, or of a
-/// `#[neon::export(json)]` function. That includes your own types (with just
-/// `#[derive(TS)]`) and types from other crates (e.g.
-/// [`IndexMap`](https://docs.rs/indexmap)), which can't carry a derive you
-/// didn't write.
+/// The ts-rs JSON provider: describes any type that implements `ts_rs::TS`,
+/// wherever it's exchanged as JSON, including in a `Json<T>` nested inside
+/// another Neon conversion (one side of an `Either`, say).
+///
+/// You never name it: importing [`UseTsRs`] (which the [`prelude`] does)
+/// selects it for the module's exports.
+pub enum TsRs {}
+
+impl<T: TS + 'static + ?Sized> JsonProvider<T> for TsRs {
+    fn ts_json() -> Cow<'static, str> {
+        ts_json::<T>()
+    }
+
+    fn ts_json_collect(decls: &mut BTreeMap<String, String>) {
+        ts_json_collect::<T>(decls)
+    }
+}
+
+/// Lets Neon describe **any ts-rs type exchanged as JSON**, through ts-rs.
+/// That includes your own types (with just `#[derive(TS)]`) and types from
+/// other crates (e.g. [`IndexMap`](https://docs.rs/indexmap)), which can't
+/// carry a derive you didn't write.
 ///
 /// It's included in the [`prelude`], which is the usual way to bring it in. On
 /// its own:
 ///
 /// ```ignore
-/// use neon_ts_rs::TsJsonExt as _;   // once per module with exports
+/// use neon_ts_rs::UseTsRs as _;   // once per module with exports
 /// ```
 ///
-/// You never call its methods: the import alone turns the coverage on. Without
-/// it, a type that only implements `ts_rs::TS` is declared `unknown`. Its reach
-/// is exactly what ts-rs supports: a foreign type ts-rs doesn't implement is
-/// still `unknown`.
-pub trait TsJsonExt {
-    fn neon_ts_type_of(&self) -> Cow<'static, str>;
-    fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
+/// You never call its methods: the import alone selects the [`TsRs`]
+/// provider for the module's exports. Without it, a type that only implements
+/// `ts_rs::TS` is declared `unknown`. Its reach is exactly what ts-rs
+/// supports: a foreign type ts-rs doesn't implement is still `unknown`.
+pub trait UseTsRs {
+    fn neon_ts_provider(&self) -> PhantomData<TsRs>;
 }
 
-// Mechanism (maintainers): this is the ts-rs tier of the JSON type probe in
-// `neon_typescript::TsJsonProbe`. Implemented for the *bare* probe (`Self =
-// TsJsonProbe<T>`), it shares the same method-resolution candidate as the
-// probe's inherent `TsJson` method, so a native `TsJson` impl still wins and
-// this only catches genuinely-foreign payloads. Invisible unless imported.
-impl<T: TS + 'static + ?Sized> TsJsonExt for neon_typescript::TsJsonProbe<T> {
-    fn neon_ts_type_of(&self) -> Cow<'static, str> {
-        ts_json::<T>()
-    }
-
-    fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
-        ts_json_collect::<T>(decls)
+// Mechanism (maintainers): this is the adapter's rung of the provider probe,
+// `neon_typescript::ProviderProbe`. Implemented for the bare probe, it's one
+// autoref closer than Neon's `Builtin` fallback, so it wins wherever it's in
+// scope. Invisible unless imported.
+impl UseTsRs for neon_typescript::ProviderProbe {
+    fn neon_ts_provider(&self) -> PhantomData<TsRs> {
+        PhantomData
     }
 }
 

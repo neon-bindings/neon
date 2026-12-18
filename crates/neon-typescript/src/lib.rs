@@ -115,35 +115,133 @@ fn is_compound(ty: &str) -> bool {
     false
 }
 
+// ——— JSON providers ———
+
+/// A source of TypeScript types for JSON payloads: `P: JsonProvider<T>` means
+/// provider `P` can describe `T` as serialized by serde_json.
+///
+/// Neon's own provider is [`Builtin`], which describes the types that
+/// implement [`TsJson`] (the standard library's). A type-generator adapter
+/// (e.g. `neon-ts-rs`) defines a provider of its own, implemented for every
+/// type its generator describes. Because the provider is a type the adapter
+/// owns, the orphan rule lets it write the blanket impl
+/// (`impl<T: ts_rs::TS> JsonProvider<T> for TsRs`) that it couldn't write for
+/// `TsJson` itself.
+///
+/// The provider is a type parameter of Neon's bare-conversion traits
+/// (`TsFromJs<P>`, `TsIntoJs<P>`), so that a `Json<T>` nested inside another
+/// conversion (one side of an `Either`, say) is described by the provider the
+/// export selected (see [`ProviderProbe`]).
+pub trait JsonProvider<T: ?Sized> {
+    /// The TypeScript type expression for `T`'s JSON representation.
+    fn ts_json() -> Cow<'static, str>;
+
+    /// Add the declarations `T`'s type expression refers to.
+    fn ts_json_collect(_decls: &mut BTreeMap<String, String>) {}
+}
+
+/// Neon's built-in JSON provider: describes the types that implement
+/// [`TsJson`].
+pub enum Builtin {}
+
+impl<T: TsJson + ?Sized> JsonProvider<T> for Builtin {
+    fn ts_json() -> Cow<'static, str> {
+        T::ts_json()
+    }
+
+    fn ts_json_collect(decls: &mut BTreeMap<String, String>) {
+        T::ts_json_collect(decls)
+    }
+}
+
+// ——— Choosing the provider ———
+//
+// An export uses the provider of the adapter its module imports, or `Builtin`
+// if it imports none. The macro can't name the adapter's provider (it doesn't
+// know there is one), so it asks, with autoref specialization:
+//
+//   let __provider = (&ProviderProbe).neon_ts_provider();
+//
+//   Rung 1: an adapter's trait `impl … for ProviderProbe` (e.g. `neon-ts-rs`'s
+//           `SelectTsRs`), only visible when that trait is `use`d in scope.
+//   Rung 2: the `BuiltinProvider` trait impl for `&ProviderProbe`, reached via
+//           autoref, yielding `Builtin`.
+//
+// The result is a `PhantomData<P>`, which the dispatch chain's last step takes
+// as an argument, so its probe is a probe for provider `P`. (Two adapters'
+// traits in scope at once make the call ambiguous, a compile error, rather
+// than silently picking one.)
+
+/// Asks which JSON provider is in scope at an export (see [`JsonProvider`]).
+pub struct ProviderProbe;
+
+/// The provider when no adapter's is in scope: [`Builtin`].
+pub trait BuiltinProvider {
+    fn neon_ts_provider(&self) -> PhantomData<Builtin>;
+}
+
+impl BuiltinProvider for &ProviderProbe {
+    fn neon_ts_provider(&self) -> PhantomData<Builtin> {
+        PhantomData
+    }
+}
+
 // ——— JSON autoref specialization probe ———
 //
 // This lets macro-generated metadata gracefully handle JSON payload types that
-// don't implement `TsJson`. Method resolution is a three-rung ladder tried
+// no provider describes. Method resolution is a three-rung ladder tried
 // most-specific first (see `doc/typescript/04-generation.md`):
 //
-//   Rung 1: inherent method on `TsJsonProbe<T>` (requires `T: TsJson`).
-//   Rung 2: an adapter's trait `impl … for TsJsonProbe<T>` (e.g. `neon-ts-rs`'s
-//           `TsJsonExt`), only visible when that trait is `use`d in scope.
-//   Rung 3: the `TsJsonFallback` trait impl for `&TsJsonProbe<T>`, reached via
-//           autoref for all `T`, yielding `"unknown"`.
-//
-// The probe lives here (not in `neon`) so an adapter crate can hang rung 2 on it.
+//   Rung 1: inherent method on `TsJsonProbe<T, P>` (requires `T: TsJson`).
+//   Rung 2: the `ProvidedJson` trait impl for `TsJsonProbe<T, P>` (requires
+//           `P: JsonProvider<T>`), where `P` is the export's provider.
+//   Rung 3: the `TsJsonFallback` trait impl for `&TsJsonProbe<T, P>`, reached
+//           via autoref for all `T`, yielding `"unknown"`.
 //
 // Usage in macro-generated code:
-//   let __probe = TsJsonProbe::<SomeType>(PhantomData);
+//   let __probe = TsJsonProbe::<SomeType, Provider>(PhantomData);
 //   (&__probe).neon_ts_type_of()
 
-/// Compile-time probe for whether a JSON payload type implements `TsJson`.
-pub struct TsJsonProbe<T: ?Sized>(pub PhantomData<T>);
+/// Compile-time probe for how to describe the JSON payload type `T`, at an
+/// export whose provider is `P`.
+pub struct TsJsonProbe<T: ?Sized, P = Builtin>(PhantomData<P>, PhantomData<T>);
 
-// Higher priority: inherent method, available only when T: TsJson
-impl<T: TsJson + ?Sized> TsJsonProbe<T> {
+impl<T: ?Sized, P> TsJsonProbe<T, P> {
+    pub const fn new() -> Self {
+        TsJsonProbe(PhantomData, PhantomData)
+    }
+}
+
+impl<T: ?Sized, P> Default for TsJsonProbe<T, P> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// Highest priority: inherent method, available only when T: TsJson
+impl<T: TsJson + ?Sized, P> TsJsonProbe<T, P> {
     pub fn neon_ts_type_of(&self) -> Cow<'static, str> {
         T::ts_json()
     }
 
     pub fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
         T::ts_json_collect(decls);
+    }
+}
+
+/// The JSON probe's second rung: the export's provider describes `T`.
+pub trait ProvidedJson {
+    fn neon_ts_type_of(&self) -> Cow<'static, str>;
+    fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
+}
+
+impl<T: ?Sized, P: JsonProvider<T>> ProvidedJson for TsJsonProbe<T, P> {
+    fn neon_ts_type_of(&self) -> Cow<'static, str> {
+        P::ts_json()
+    }
+
+    fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
+        P::ts_json_collect(decls);
     }
 }
 
@@ -155,7 +253,7 @@ pub trait TsJsonFallback {
     fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
 }
 
-impl<T: ?Sized> TsJsonFallback for &TsJsonProbe<T> {
+impl<T: ?Sized, P> TsJsonFallback for &TsJsonProbe<T, P> {
     fn neon_ts_type_of(&self) -> Cow<'static, str> {
         "unknown".into()
     }
@@ -480,9 +578,9 @@ mod tests {
     #[test]
     fn probe_falls_back_to_unknown() {
         struct NoImpl;
-        let probe = TsJsonProbe::<NoImpl>(PhantomData);
+        let probe = TsJsonProbe::<NoImpl>::new();
         assert_eq!((&probe).neon_ts_type_of(), "unknown");
-        let probe = TsJsonProbe::<f64>(PhantomData);
+        let probe = TsJsonProbe::<f64>::new();
         assert_eq!((&probe).neon_ts_type_of(), "number");
     }
 }

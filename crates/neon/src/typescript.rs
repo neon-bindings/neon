@@ -74,7 +74,11 @@ pub use neon_typescript::TsJson;
 ///
 /// Sealed: every bare conversion is defined by Neon, so Neon provides the
 /// TypeScript type for each of them.
-pub trait TsFromJs: Sealed {
+///
+/// `P` is the export's JSON provider (see
+/// [`JsonProvider`](neon_typescript::JsonProvider)), which describes a
+/// `Json<T>` nested inside the type. Every other impl ignores it.
+pub trait TsFromJs<P>: Sealed {
     /// The TypeScript type expression for the accepted values.
     fn ts_from_js() -> Cow<'static, str>;
 
@@ -87,7 +91,9 @@ pub trait TsFromJs: Sealed {
 ///
 /// Sealed: every bare conversion is defined by Neon, so Neon provides the
 /// TypeScript type for each of them.
-pub trait TsIntoJs: Sealed {
+///
+/// `P` is the export's JSON provider, as for [`TsFromJs`].
+pub trait TsIntoJs<P>: Sealed {
     /// The TypeScript type expression for the produced value.
     fn ts_into_js() -> Cow<'static, str>;
 
@@ -98,10 +104,10 @@ pub trait TsIntoJs: Sealed {
 /// Implement both bare traits with the same TypeScript type.
 macro_rules! ts_bare {
     ($([$($gen:tt)*] $ty:ty => $ts:expr),* $(,)?) => {$(
-        impl<$($gen)*> TsFromJs for $ty {
+        impl<$($gen)* P> TsFromJs<P> for $ty {
             fn ts_from_js() -> Cow<'static, str> { $ts.into() }
         }
-        impl<$($gen)*> TsIntoJs for $ty {
+        impl<$($gen)* P> TsIntoJs<P> for $ty {
             fn ts_into_js() -> Cow<'static, str> { $ts.into() }
         }
     )*};
@@ -117,19 +123,19 @@ macro_rules! ts_bare {
 
 // ——— Primitives ———
 
-impl TsFromJs for f64 {
+impl<P> TsFromJs<P> for f64 {
     fn ts_from_js() -> Cow<'static, str> {
         "number".into()
     }
 }
 
-impl TsFromJs for i32 {
+impl<P> TsFromJs<P> for i32 {
     fn ts_from_js() -> Cow<'static, str> {
         "number".into()
     }
 }
 
-impl TsFromJs for u32 {
+impl<P> TsFromJs<P> for u32 {
     fn ts_from_js() -> Cow<'static, str> {
         "number".into()
     }
@@ -137,7 +143,7 @@ impl TsFromJs for u32 {
 
 macro_rules! ts_into_number {
     ($($ty:ty),* $(,)?) => {$(
-        impl TsIntoJs for $ty {
+        impl<P> TsIntoJs<P> for $ty {
             fn ts_into_js() -> Cow<'static, str> { "number".into() }
         }
     )*};
@@ -150,13 +156,13 @@ ts_bare! {
     [] String => "string",
 }
 
-impl TsIntoJs for &str {
+impl<P> TsIntoJs<P> for &str {
     fn ts_into_js() -> Cow<'static, str> {
         "string".into()
     }
 }
 
-impl TsIntoJs for &String {
+impl<P> TsIntoJs<P> for &String {
     fn ts_into_js() -> Cow<'static, str> {
         "string".into()
     }
@@ -166,13 +172,13 @@ impl TsIntoJs for &String {
 // A `()` argument is ignored, so any value is accepted, including an omitted
 // argument. `unknown | undefined` (rather than `unknown`, which a fallback
 // also produces) lets the generator declare it optional when it can.
-impl TsFromJs for () {
+impl<P> TsFromJs<P> for () {
     fn ts_from_js() -> Cow<'static, str> {
         "unknown | undefined".into()
     }
 }
 
-impl TsIntoJs for () {
+impl<P> TsIntoJs<P> for () {
     fn ts_into_js() -> Cow<'static, str> {
         "undefined".into()
     }
@@ -186,7 +192,7 @@ ts_bare! {
 // ——— Option and Result ———
 
 // `TryFromJs` maps both `null` and `undefined` to `None`.
-impl<T: TsFromJs> TsFromJs for Option<T> {
+impl<P, T: TsFromJs<P>> TsFromJs<P> for Option<T> {
     fn ts_from_js() -> Cow<'static, str> {
         format!("{} | null | undefined", T::ts_from_js()).into()
     }
@@ -197,7 +203,7 @@ impl<T: TsFromJs> TsFromJs for Option<T> {
 }
 
 // `TryIntoJs` produces `undefined` for `None` (never `null`).
-impl<T: TsIntoJs> TsIntoJs for Option<T> {
+impl<P, T: TsIntoJs<P>> TsIntoJs<P> for Option<T> {
     fn ts_into_js() -> Cow<'static, str> {
         format!("{} | undefined", T::ts_into_js()).into()
     }
@@ -208,7 +214,7 @@ impl<T: TsIntoJs> TsIntoJs for Option<T> {
 }
 
 // The `Err` is thrown, so only the `Ok` value is observable.
-impl<T: TsIntoJs, E> TsIntoJs for Result<T, E> {
+impl<P, T: TsIntoJs<P>, E> TsIntoJs<P> for Result<T, E> {
     fn ts_into_js() -> Cow<'static, str> {
         T::ts_into_js()
     }
@@ -218,7 +224,7 @@ impl<T: TsIntoJs, E> TsIntoJs for Result<T, E> {
     }
 }
 
-impl<T: TsIntoJs + crate::types::extract::TryIntoJs<'static>> TsIntoJs for Box<T> {
+impl<P, T: TsIntoJs<P> + crate::types::extract::TryIntoJs<'static>> TsIntoJs<P> for Box<T> {
     fn ts_into_js() -> Cow<'static, str> {
         T::ts_into_js()
     }
@@ -228,7 +234,7 @@ impl<T: TsIntoJs + crate::types::extract::TryIntoJs<'static>> TsIntoJs for Box<T
     }
 }
 
-impl<L: TsFromJs, R: TsFromJs> TsFromJs for Either<L, R> {
+impl<P, L: TsFromJs<P>, R: TsFromJs<P>> TsFromJs<P> for Either<L, R> {
     fn ts_from_js() -> Cow<'static, str> {
         format!("{} | {}", L::ts_from_js(), R::ts_from_js()).into()
     }
@@ -239,7 +245,7 @@ impl<L: TsFromJs, R: TsFromJs> TsFromJs for Either<L, R> {
     }
 }
 
-impl<L: TsIntoJs, R: TsIntoJs> TsIntoJs for Either<L, R> {
+impl<P, L: TsIntoJs<P>, R: TsIntoJs<P>> TsIntoJs<P> for Either<L, R> {
     fn ts_into_js() -> Cow<'static, str> {
         format!("{} | {}", L::ts_into_js(), R::ts_into_js()).into()
     }
@@ -253,10 +259,10 @@ impl<L: TsIntoJs, R: TsIntoJs> TsIntoJs for Either<L, R> {
 // ——— Arrays and binary data ———
 
 // A native JS array, converted element by element.
-impl<T> TsFromJs for Array<T>
+impl<P, T> TsFromJs<P> for Array<T>
 where
     T: IntoIterator,
-    T::Item: TsFromJs,
+    T::Item: TsFromJs<P>,
 {
     // The extractor only reads the array (it copies the elements), so it
     // promises not to mutate it, and a readonly array type-checks too. A
@@ -270,10 +276,10 @@ where
     }
 }
 
-impl<T> TsIntoJs for Array<T>
+impl<P, T> TsIntoJs<P> for Array<T>
 where
     T: IntoIterator,
-    T::Item: TsIntoJs,
+    T::Item: TsIntoJs<P>,
 {
     fn ts_into_js() -> Cow<'static, str> {
         array_of(&T::Item::ts_into_js()).into()
@@ -327,7 +333,7 @@ ts_typed_array_elem! {
 
 // A bare `Vec<T>` (and `[T; N]` / `&[T]`) of binary elements is a typed array,
 // not a JS array.
-impl<T> TsFromJs for Vec<T>
+impl<P, T> TsFromJs<P> for Vec<T>
 where
     JsTypedArray<T>: Value,
     T: TsTypedArrayElem,
@@ -337,7 +343,7 @@ where
     }
 }
 
-impl<T> TsIntoJs for Vec<T>
+impl<P, T> TsIntoJs<P> for Vec<T>
 where
     JsTypedArray<T>: Value,
     T: TsTypedArrayElem,
@@ -347,7 +353,7 @@ where
     }
 }
 
-impl<T, const N: usize> TsIntoJs for [T; N]
+impl<P, T, const N: usize> TsIntoJs<P> for [T; N]
 where
     JsTypedArray<T>: Value,
     T: TsTypedArrayElem,
@@ -357,7 +363,7 @@ where
     }
 }
 
-impl<T> TsIntoJs for &[T]
+impl<P, T> TsIntoJs<P> for &[T]
 where
     JsTypedArray<T>: Value,
     T: TsTypedArrayElem,
@@ -368,27 +374,27 @@ where
 }
 
 ts_bare! {
-    [B] ArrayBuffer<B> => "globalThis.ArrayBuffer",
-    [T] crate::types::extract::Int8Array<T> => "globalThis.Int8Array",
-    [T] crate::types::extract::Int16Array<T> => "globalThis.Int16Array",
-    [T] crate::types::extract::Uint16Array<T> => "globalThis.Uint16Array",
-    [T] crate::types::extract::Int32Array<T> => "globalThis.Int32Array",
-    [T] crate::types::extract::Uint32Array<T> => "globalThis.Uint32Array",
-    [T] crate::types::extract::Float32Array<T> => "globalThis.Float32Array",
-    [T] crate::types::extract::Float64Array<T> => "globalThis.Float64Array",
-    [T] crate::types::extract::BigInt64Array<T> => "globalThis.BigInt64Array",
-    [T] crate::types::extract::BigUint64Array<T> => "globalThis.BigUint64Array",
+    [B,] ArrayBuffer<B> => "globalThis.ArrayBuffer",
+    [T,] crate::types::extract::Int8Array<T> => "globalThis.Int8Array",
+    [T,] crate::types::extract::Int16Array<T> => "globalThis.Int16Array",
+    [T,] crate::types::extract::Uint16Array<T> => "globalThis.Uint16Array",
+    [T,] crate::types::extract::Int32Array<T> => "globalThis.Int32Array",
+    [T,] crate::types::extract::Uint32Array<T> => "globalThis.Uint32Array",
+    [T,] crate::types::extract::Float32Array<T> => "globalThis.Float32Array",
+    [T,] crate::types::extract::Float64Array<T> => "globalThis.Float64Array",
+    [T,] crate::types::extract::BigInt64Array<T> => "globalThis.BigInt64Array",
+    [T,] crate::types::extract::BigUint64Array<T> => "globalThis.BigUint64Array",
 }
 
 // A `Uint8Array<T>` argument also accepts a `Uint8ClampedArray`; a returned one
 // is created as a `Uint8Array`.
-impl<T> TsFromJs for crate::types::extract::Uint8Array<T> {
+impl<P, T> TsFromJs<P> for crate::types::extract::Uint8Array<T> {
     fn ts_from_js() -> Cow<'static, str> {
         UINT8_FROM_JS.into()
     }
 }
 
-impl<T> TsIntoJs for crate::types::extract::Uint8Array<T> {
+impl<P, T> TsIntoJs<P> for crate::types::extract::Uint8Array<T> {
     fn ts_into_js() -> Cow<'static, str> {
         "globalThis.Uint8Array".into()
     }
@@ -515,13 +521,13 @@ const BRAND_OWNER_PREFIX: &str = "!brand:";
 /// Implement both bare traits as the brand for a `JsBox<$payload>`.
 macro_rules! ts_boxed {
     ($([$($gen:tt)*] $ty:ty => $payload:ty),* $(,)?) => {$(
-        impl<$($gen)*> TsFromJs for $ty {
+        impl<$($gen)* P> TsFromJs<P> for $ty {
             fn ts_from_js() -> Cow<'static, str> { boxed_name::<$payload>() }
             fn ts_from_js_collect(decls: &mut BTreeMap<String, String>) {
                 boxed_collect::<$payload>(decls)
             }
         }
-        impl<$($gen)*> TsIntoJs for $ty {
+        impl<$($gen)* P> TsIntoJs<P> for $ty {
             fn ts_into_js() -> Cow<'static, str> { boxed_name::<$payload>() }
             fn ts_into_js_collect(decls: &mut BTreeMap<String, String>) {
                 boxed_collect::<$payload>(decls)
@@ -533,15 +539,15 @@ macro_rules! ts_boxed {
 // A `JsBox<P>` requires `P: 'static`, and so do these (the brand's owner is
 // recorded by `TypeId`).
 ts_boxed! {
-    [T: 'static] Boxed<T> => T,
-    [T: 'static] Arc<T> => Arc<T>,
-    [T: 'static] Rc<T> => Rc<T>,
+    [T: 'static,] Boxed<T> => T,
+    [T: 'static,] Arc<T> => Arc<T>,
+    [T: 'static,] Rc<T> => Rc<T>,
     // `&RefCell<T>`, `Ref<T>`, and `RefMut<T>` arguments all borrow from a
     // `JsBox<RefCell<T>>`, which is what returning a `RefCell<T>` produces.
-    [T: 'static] RefCell<T> => RefCell<T>,
-    [T: 'static] &RefCell<T> => RefCell<T>,
-    ['a, T: 'static] Ref<'a, T> => RefCell<T>,
-    ['a, T: 'static] RefMut<'a, T> => RefCell<T>,
+    [T: 'static,] RefCell<T> => RefCell<T>,
+    [T: 'static,] &RefCell<T> => RefCell<T>,
+    ['a, T: 'static,] Ref<'a, T> => RefCell<T>,
+    ['a, T: 'static,] RefMut<'a, T> => RefCell<T>,
 }
 
 // ——— Handles ———
@@ -573,13 +579,13 @@ pub trait TsValue: Value {
 // `Buffer`.) A `Buffer<B>` return creates a `Buffer`.
 const BUFFER_FROM_JS: &str = "globalThis.NodeJS.ArrayBufferView";
 
-impl<B> TsFromJs for Buffer<B> {
+impl<P, B> TsFromJs<P> for Buffer<B> {
     fn ts_from_js() -> Cow<'static, str> {
         BUFFER_FROM_JS.into()
     }
 }
 
-impl<B> TsIntoJs for Buffer<B> {
+impl<P, B> TsIntoJs<P> for Buffer<B> {
     fn ts_into_js() -> Cow<'static, str> {
         "globalThis.Buffer".into()
     }
@@ -652,7 +658,7 @@ impl<T: 'static> TsValue for JsBox<T> {
     }
 }
 
-impl<'cx, V: TsValue> TsFromJs for Handle<'cx, V> {
+impl<'cx, P, V: TsValue> TsFromJs<P> for Handle<'cx, V> {
     fn ts_from_js() -> Cow<'static, str> {
         V::ts_value_from_js()
     }
@@ -662,7 +668,7 @@ impl<'cx, V: TsValue> TsFromJs for Handle<'cx, V> {
     }
 }
 
-impl<'cx, V: TsValue> TsIntoJs for Handle<'cx, V> {
+impl<'cx, P, V: TsValue> TsIntoJs<P> for Handle<'cx, V> {
     fn ts_into_js() -> Cow<'static, str> {
         V::ts_value()
     }
@@ -672,7 +678,7 @@ impl<'cx, V: TsValue> TsIntoJs for Handle<'cx, V> {
     }
 }
 
-impl<O: Object + TsValue> TsFromJs for Root<O> {
+impl<P, O: Object + TsValue> TsFromJs<P> for Root<O> {
     fn ts_from_js() -> Cow<'static, str> {
         O::ts_value_from_js()
     }
@@ -682,7 +688,7 @@ impl<O: Object + TsValue> TsFromJs for Root<O> {
     }
 }
 
-impl<O: Object + TsValue> TsIntoJs for Root<O> {
+impl<P, O: Object + TsValue> TsIntoJs<P> for Root<O> {
     fn ts_into_js() -> Cow<'static, str> {
         O::ts_value()
     }
@@ -695,40 +701,43 @@ impl<O: Object + TsValue> TsIntoJs for Root<O> {
 // ——— JSON ———
 //
 // A `Json<T>` crosses the boundary through serde_json, so its TypeScript type
-// is the payload's JSON type. (The macros look through a top-level `Json<T>`
-// themselves, so an adapter's `TsJsonExt` can also describe the payload; these
-// impls cover a `Json<T>` nested inside another bare type.)
+// is the payload's JSON type, as described by the export's JSON provider `P`
+// (see `neon_typescript::JsonProvider`): Neon's `Builtin`, or an adapter's,
+// such as `neon-ts-rs`'s, if the exporting module imports it. (The macros look
+// through a top-level `Json<T>` themselves, and describe its payload with the
+// JSON probe, which also tries `TsJson`; these impls cover a `Json<T>` nested
+// inside another bare type.)
 
 #[cfg(feature = "serde")]
-impl<T: TsJson> TsFromJs for Json<T> {
+impl<P: neon_typescript::JsonProvider<T>, T> TsFromJs<P> for Json<T> {
     fn ts_from_js() -> Cow<'static, str> {
-        T::ts_json()
+        P::ts_json()
     }
 
     fn ts_from_js_collect(decls: &mut BTreeMap<String, String>) {
-        T::ts_json_collect(decls);
+        P::ts_json_collect(decls);
     }
 }
 
 #[cfg(feature = "serde")]
-impl<T: TsJson> TsIntoJs for Json<T> {
+impl<P: neon_typescript::JsonProvider<T>, T> TsIntoJs<P> for Json<T> {
     fn ts_into_js() -> Cow<'static, str> {
-        T::ts_json()
+        P::ts_json()
     }
 
     fn ts_into_js_collect(decls: &mut BTreeMap<String, String>) {
-        T::ts_json_collect(decls);
+        P::ts_json_collect(decls);
     }
 }
 
 #[cfg(feature = "serde")]
-impl<T: TsJson> TsIntoJs for &Json<T> {
+impl<P: neon_typescript::JsonProvider<T>, T> TsIntoJs<P> for &Json<T> {
     fn ts_into_js() -> Cow<'static, str> {
-        T::ts_json()
+        P::ts_json()
     }
 
     fn ts_into_js_collect(decls: &mut BTreeMap<String, String>) {
-        T::ts_json_collect(decls);
+        P::ts_json_collect(decls);
     }
 }
 
@@ -1613,6 +1622,7 @@ fn read_declarations(
 mod tests {
     use super::*;
     use crate::macro_internal::{ClassMeta, FunctionMeta, ParamMeta};
+    use neon_typescript::Builtin;
 
     struct Database;
 
@@ -1649,11 +1659,11 @@ mod tests {
     }
 
     fn boxed_a(decls: &mut BTreeMap<String, String>) {
-        <Boxed<a::Database>>::ts_into_js_collect(decls);
+        <Boxed<a::Database> as TsIntoJs<Builtin>>::ts_into_js_collect(decls);
     }
 
     fn boxed_b(decls: &mut BTreeMap<String, String>) {
-        <Boxed<b::Database>>::ts_into_js_collect(decls);
+        <Boxed<b::Database> as TsIntoJs<Builtin>>::ts_into_js_collect(decls);
     }
 
     const fn function(
@@ -1775,11 +1785,11 @@ mod tests {
     }
 
     fn boxed_any_str_fn(decls: &mut BTreeMap<String, String>) {
-        <Arc<fn(&str) -> u32>>::ts_into_js_collect(decls);
+        <Arc<fn(&str) -> u32> as TsIntoJs<Builtin>>::ts_into_js_collect(decls);
     }
 
     fn boxed_static_str_fn(decls: &mut BTreeMap<String, String>) {
-        <Arc<fn(&'static str) -> u32>>::ts_into_js_collect(decls);
+        <Arc<fn(&'static str) -> u32> as TsIntoJs<Builtin>>::ts_into_js_collect(decls);
     }
 
     #[test]
@@ -1787,8 +1797,8 @@ mod tests {
         // `fn(&str)` is higher-ranked (`for<'a> fn(&'a str)`), a different
         // type, and a different box at runtime, from `fn(&'static str)`.
         assert_ne!(
-            <Arc<fn(&str) -> u32>>::ts_into_js(),
-            <Arc<fn(&'static str) -> u32>>::ts_into_js()
+            <Arc<fn(&str) -> u32> as TsIntoJs<Builtin>>::ts_into_js(),
+            <Arc<fn(&'static str) -> u32> as TsIntoJs<Builtin>>::ts_into_js()
         );
         let metas = [
             function("first", boxed_any_str_fn),
@@ -2042,21 +2052,27 @@ mod tests {
     #[test]
     fn brands_key_on_the_boxed_payload() {
         // `Boxed<T>` boxes `T`; a bare `Arc<T>` boxes `Arc<T>` itself.
-        assert_eq!(<Boxed<Database>>::ts_into_js(), "BoxedDatabase");
-        assert_eq!(<Arc<Database>>::ts_into_js(), "BoxedArcDatabase");
+        assert_eq!(
+            <Boxed<Database> as TsIntoJs<Builtin>>::ts_into_js(),
+            "BoxedDatabase"
+        );
+        assert_eq!(
+            <Arc<Database> as TsIntoJs<Builtin>>::ts_into_js(),
+            "BoxedArcDatabase"
+        );
         // `Boxed<Arc<T>>` and `Arc<T>` produce the same `JsBox<Arc<T>>`.
         assert_eq!(
-            <Boxed<Arc<Database>>>::ts_into_js(),
-            <Arc<Database>>::ts_into_js()
+            <Boxed<Arc<Database>> as TsIntoJs<Builtin>>::ts_into_js(),
+            <Arc<Database> as TsIntoJs<Builtin>>::ts_into_js()
         );
         // `Ref<T>` arguments borrow from the box a returned `RefCell<T>` makes.
         assert_eq!(
-            <Ref<'static, Database>>::ts_from_js(),
-            <RefCell<Database>>::ts_into_js()
+            <Ref<'static, Database> as TsFromJs<Builtin>>::ts_from_js(),
+            <RefCell<Database> as TsIntoJs<Builtin>>::ts_into_js()
         );
 
         let mut decls = BTreeMap::new();
-        <Arc<Database>>::ts_into_js_collect(&mut decls);
+        <Arc<Database> as TsIntoJs<Builtin>>::ts_into_js_collect(&mut decls);
         assert_eq!(
             decls.get("BoxedArcDatabase").map(String::as_str),
             Some("interface BoxedArcDatabase { readonly [__neon_tag]: 'Arc<Database>' }")
@@ -2097,87 +2113,126 @@ mod tests {
 
     #[test]
     fn option_differs_by_direction() {
-        assert_eq!(<Option<f64>>::ts_from_js(), "number | null | undefined");
-        assert_eq!(<Option<f64>>::ts_into_js(), "number | undefined");
+        assert_eq!(
+            <Option<f64> as TsFromJs<Builtin>>::ts_from_js(),
+            "number | null | undefined"
+        );
+        assert_eq!(
+            <Option<f64> as TsIntoJs<Builtin>>::ts_into_js(),
+            "number | undefined"
+        );
     }
 
     #[test]
     fn bare_vec_is_a_typed_array() {
-        assert_eq!(<Vec<f64>>::ts_from_js(), "globalThis.Float64Array");
-        assert_eq!(<Vec<u8>>::ts_into_js(), "globalThis.Uint8Array");
-        assert_eq!(<Vec<i64>>::ts_into_js(), "globalThis.BigInt64Array");
-        assert_eq!(<[u8; 4]>::ts_into_js(), "globalThis.Uint8Array");
+        assert_eq!(
+            <Vec<f64> as TsFromJs<Builtin>>::ts_from_js(),
+            "globalThis.Float64Array"
+        );
+        assert_eq!(
+            <Vec<u8> as TsIntoJs<Builtin>>::ts_into_js(),
+            "globalThis.Uint8Array"
+        );
+        assert_eq!(
+            <Vec<i64> as TsIntoJs<Builtin>>::ts_into_js(),
+            "globalThis.BigInt64Array"
+        );
+        assert_eq!(
+            <[u8; 4] as TsIntoJs<Builtin>>::ts_into_js(),
+            "globalThis.Uint8Array"
+        );
     }
 
     #[test]
     fn array_extractor_is_a_js_array() {
-        assert_eq!(<Array<Vec<String>>>::ts_from_js(), "readonly string[]");
         assert_eq!(
-            <Array<Vec<Array<Vec<f64>>>>>::ts_from_js(),
+            <Array<Vec<String>> as TsFromJs<Builtin>>::ts_from_js(),
+            "readonly string[]"
+        );
+        assert_eq!(
+            <Array<Vec<Array<Vec<f64>>>> as TsFromJs<Builtin>>::ts_from_js(),
             "readonly (readonly number[])[]"
         );
-        assert_eq!(<Array<Vec<String>>>::ts_into_js(), "string[]");
         assert_eq!(
-            <Array<Vec<Option<f64>>>>::ts_into_js(),
+            <Array<Vec<String>> as TsIntoJs<Builtin>>::ts_into_js(),
+            "string[]"
+        );
+        assert_eq!(
+            <Array<Vec<Option<f64>>> as TsIntoJs<Builtin>>::ts_into_js(),
             "(number | undefined)[]"
         );
     }
 
     #[test]
     fn result_return_is_its_ok_type() {
-        assert_eq!(<Result<String, String>>::ts_into_js(), "string");
+        assert_eq!(
+            <Result<String, String> as TsIntoJs<Builtin>>::ts_into_js(),
+            "string"
+        );
     }
 
     #[test]
     fn uint8_arguments_accept_clamped_arrays() {
         use crate::types::extract::Uint8Array;
         assert_eq!(
-            <Vec<u8>>::ts_from_js(),
+            <Vec<u8> as TsFromJs<Builtin>>::ts_from_js(),
             "globalThis.Uint8Array | globalThis.Uint8ClampedArray"
         );
         assert_eq!(
-            <Uint8Array<Vec<u8>>>::ts_from_js(),
+            <Uint8Array<Vec<u8>> as TsFromJs<Builtin>>::ts_from_js(),
             "globalThis.Uint8Array | globalThis.Uint8ClampedArray"
         );
-        assert_eq!(<Uint8Array<Vec<u8>>>::ts_into_js(), "globalThis.Uint8Array");
+        assert_eq!(
+            <Uint8Array<Vec<u8>> as TsIntoJs<Builtin>>::ts_into_js(),
+            "globalThis.Uint8Array"
+        );
         // A handle can be returned as it came in.
         assert_eq!(
-            <Handle<'static, JsTypedArray<u8>>>::ts_into_js(),
+            <Handle<'static, JsTypedArray<u8>> as TsIntoJs<Builtin>>::ts_into_js(),
             "globalThis.Uint8Array | globalThis.Uint8ClampedArray"
         );
-        assert_eq!(<Vec<i8>>::ts_from_js(), "globalThis.Int8Array");
+        assert_eq!(
+            <Vec<i8> as TsFromJs<Builtin>>::ts_from_js(),
+            "globalThis.Int8Array"
+        );
     }
 
     #[test]
     fn buffer_arguments_accept_any_view() {
         use crate::types::extract::Buffer;
         assert_eq!(
-            <Buffer<Vec<u8>>>::ts_from_js(),
+            <Buffer<Vec<u8>> as TsFromJs<Builtin>>::ts_from_js(),
             "globalThis.NodeJS.ArrayBufferView"
         );
-        assert_eq!(<Buffer<Vec<u8>>>::ts_into_js(), "globalThis.Buffer");
         assert_eq!(
-            <Handle<'static, crate::types::JsBuffer>>::ts_from_js(),
+            <Buffer<Vec<u8>> as TsIntoJs<Builtin>>::ts_into_js(),
+            "globalThis.Buffer"
+        );
+        assert_eq!(
+            <Handle<'static, crate::types::JsBuffer> as TsFromJs<Builtin>>::ts_from_js(),
             "globalThis.NodeJS.ArrayBufferView"
         );
         // A handle can be returned as it came in.
         assert_eq!(
-            <Handle<'static, crate::types::JsBuffer>>::ts_into_js(),
+            <Handle<'static, crate::types::JsBuffer> as TsIntoJs<Builtin>>::ts_into_js(),
             "globalThis.NodeJS.ArrayBufferView"
         );
     }
 
     #[test]
     fn unit() {
-        assert_eq!(<()>::ts_into_js(), "undefined");
+        assert_eq!(<() as TsIntoJs<Builtin>>::ts_into_js(), "undefined");
         // Any argument is ignored, including an omitted one.
-        assert_eq!(<()>::ts_from_js(), "unknown | undefined");
         assert_eq!(
-            <Handle<'static, crate::types::JsValue>>::ts_from_js(),
+            <() as TsFromJs<Builtin>>::ts_from_js(),
             "unknown | undefined"
         );
         assert_eq!(
-            <Handle<'static, crate::types::JsValue>>::ts_into_js(),
+            <Handle<'static, crate::types::JsValue> as TsFromJs<Builtin>>::ts_from_js(),
+            "unknown | undefined"
+        );
+        assert_eq!(
+            <Handle<'static, crate::types::JsValue> as TsIntoJs<Builtin>>::ts_into_js(),
             "unknown"
         );
     }
@@ -2185,11 +2240,11 @@ mod tests {
     #[test]
     fn handles() {
         assert_eq!(
-            <Handle<'static, crate::types::JsString>>::ts_from_js(),
+            <Handle<'static, crate::types::JsString> as TsFromJs<Builtin>>::ts_from_js(),
             "string"
         );
         assert_eq!(
-            <Handle<'static, crate::types::JsValue>>::ts_into_js(),
+            <Handle<'static, crate::types::JsValue> as TsIntoJs<Builtin>>::ts_into_js(),
             "unknown"
         );
     }
@@ -2197,7 +2252,10 @@ mod tests {
     #[cfg(feature = "serde")]
     #[test]
     fn json_uses_the_json_type() {
-        assert_eq!(<Json<Option<f64>>>::ts_into_js(), "number | null");
+        assert_eq!(
+            <Json<Option<f64>> as TsIntoJs<Builtin>>::ts_into_js(),
+            "number | null"
+        );
     }
 
     // The `(&probe)` borrow mirrors the macro-emitted call shape.
@@ -2205,11 +2263,10 @@ mod tests {
     #[test]
     fn bare_probe_falls_back_to_unknown() {
         use super::dispatch::{TsIntoJsFallback, TsIntoJsProbe};
-        use std::marker::PhantomData;
         struct NoImpl;
-        let probe = TsIntoJsProbe::<NoImpl>(PhantomData);
+        let probe = TsIntoJsProbe::<NoImpl, Builtin>::new();
         assert_eq!((&probe).neon_ts_type_of(), "unknown");
-        let probe = TsIntoJsProbe::<Option<f64>>(PhantomData);
+        let probe = TsIntoJsProbe::<Option<f64>, Builtin>::new();
         assert_eq!((&probe).neon_ts_type_of(), "number | undefined");
     }
 }
