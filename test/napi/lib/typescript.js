@@ -607,23 +607,23 @@ describe("TypeScript declaration generation", () => {
 
   // --- Built-in TypeScript impls for collection/composed types ---
 
-  // This addon declares a JSON type named `Record`, so the global is written
-  // `globalThis.Record` (see "qualifies global types that a JSON type shadows").
-  it("emits Record<string, V> for HashMap<K, V>", () => {
+  // This module imports the ts-rs adapter, whose provider comes first, so
+  // std types are spelled by ts-rs, as they are inside ts-rs types. (Neon's
+  // built-in spellings, such as `Record<string, V>` for any map, are covered
+  // by the conformance tests, whose module doesn't import the adapter.)
+  it("emits ts-rs's mapped type for HashMap<K, V>", () => {
     assert.ok(
-      declarations.includes("tsGetScores(): globalThis.Record<string, number>"),
-      `Expected HashMap to map to Record, got:\n${declarations}`
+      declarations.includes("tsGetScores(): { [key in string]: number }"),
+      `Expected HashMap to map to a mapped type, got:\n${declarations}`
     );
   });
 
-  it("uses Record<string, V> even for non-string map keys (JSON stringifies keys)", () => {
+  it("emits ts-rs's numeric-key mapped type for non-string map keys", () => {
+    // A numeric index signature, which TypeScript applies to numeric-string
+    // keys, as JSON writes them.
     assert.ok(
-      declarations.includes("tsGetCounts(): globalThis.Record<string, number>"),
-      `Expected Record<string, number> for HashMap<u32, f64>, got:\n${declarations}`
-    );
-    assert.ok(
-      !declarations.includes("Record<number,"),
-      `Expected no Record<number, ...>, got:\n${declarations}`
+      declarations.includes("tsGetCounts(): { [key in number]: number }"),
+      `Expected { [key in number]: number } for HashMap<u32, f64>, got:\n${declarations}`
     );
   });
 
@@ -638,10 +638,10 @@ describe("TypeScript declaration generation", () => {
     );
   });
 
-  it("emits Record<K, V[]> for HashMap<K, Vec<V>> (nested generic)", () => {
+  it("emits ts-rs's types for HashMap<K, Vec<V>> (nested generic)", () => {
     assert.ok(
       declarations.includes(
-        "tsGetNested(): globalThis.Record<string, number[]>"
+        "tsGetNested(): { [key in string]: Array<number> }"
       ),
       `Expected nested generic, got:\n${declarations}`
     );
@@ -897,9 +897,12 @@ describe("TypeScript declaration generation", () => {
 
   it("declares a JSON Result value as data, and a bare one as its Ok type", () => {
     for (const decl of [
-      "export declare const TS_JSON_STATUS: { Ok: number; Err?: never } | { Err: string; Ok?: never };",
+      // Spelled by ts-rs, whose provider comes first in this module. (Neon's
+      // built-in spelling, `{ Ok: number; Err?: never } | ...`, is covered by
+      // the conformance tests.)
+      "export declare const TS_JSON_STATUS: { Ok : number } | { Err : string };",
       "export declare const TS_BARE_STATUS: number;",
-      "  static readonly STATUS: { Ok: number; Err?: never } | { Err: string; Ok?: never };",
+      "  static readonly STATUS: { Ok : number } | { Err : string };",
     ]) {
       assert.ok(
         declarations.includes(decl),
@@ -1164,7 +1167,7 @@ describe("TypeScript declaration generation", () => {
 
   it("declares borrowed arguments of json methods as class instances", () => {
     for (const expected of [
-      "  combine(this: Tally, other: Tally, extra: number[]): number;",
+      "  combine(this: Tally, other: Tally, extra: Array<number>): number;",
       "  absorb(this: Tally, other: Tally): number;",
       "  snapshot(this: Tally, wire: WireTally): WireTally;",
     ]) {

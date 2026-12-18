@@ -193,14 +193,20 @@ impl BuiltinProvider for &ProviderProbe {
 // no provider describes. Method resolution is a three-rung ladder tried
 // most-specific first (see `doc/typescript/04-generation.md`):
 //
-//   Rung 1: inherent method on `TsJsonProbe<T, P>` (requires `T: TsJson`).
-//   Rung 2: the `ProvidedJson` trait impl for `TsJsonProbe<T, P>` (requires
+//   Rung 1: inherent method on `TsJsonProbe<T, P>` (requires
 //           `P: JsonProvider<T>`), where `P` is the export's provider.
+//   Rung 2: the `BuiltinJson` trait impl for `TsJsonProbe<T, P>` (requires
+//           `T: TsJson`), so importing an adapter never loses a type Neon
+//           could describe without it.
 //   Rung 3: the `TsJsonFallback` trait impl for `&TsJsonProbe<T, P>`, reached
 //           via autoref for all `T`, yielding `"unknown"`.
 //
+// The provider comes first, so a type is spelled the same way whether it's the
+// whole JSON value or nested inside another conversion, where only the
+// provider is consulted (see `JsonProvider`).
+//
 // Usage in macro-generated code:
-//   let __probe = TsJsonProbe::<SomeType, Provider>(PhantomData);
+//   let __probe = TsJsonProbe::<SomeType, Provider>::new();
 //   (&__probe).neon_ts_type_of()
 
 /// Compile-time probe for how to describe the JSON payload type `T`, at an
@@ -219,30 +225,30 @@ impl<T: ?Sized, P> Default for TsJsonProbe<T, P> {
     }
 }
 
-// Highest priority: inherent method, available only when T: TsJson
-impl<T: TsJson + ?Sized, P> TsJsonProbe<T, P> {
+// Highest priority: inherent method, available only when P: JsonProvider<T>
+impl<T: ?Sized, P: JsonProvider<T>> TsJsonProbe<T, P> {
     pub fn neon_ts_type_of(&self) -> Cow<'static, str> {
-        T::ts_json()
+        P::ts_json()
     }
 
     pub fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
-        T::ts_json_collect(decls);
+        P::ts_json_collect(decls);
     }
 }
 
-/// The JSON probe's second rung: the export's provider describes `T`.
-pub trait ProvidedJson {
+/// The JSON probe's second rung: Neon's built-in [`TsJson`] describes `T`.
+pub trait BuiltinJson {
     fn neon_ts_type_of(&self) -> Cow<'static, str>;
     fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>);
 }
 
-impl<T: ?Sized, P: JsonProvider<T>> ProvidedJson for TsJsonProbe<T, P> {
+impl<T: TsJson + ?Sized, P> BuiltinJson for TsJsonProbe<T, P> {
     fn neon_ts_type_of(&self) -> Cow<'static, str> {
-        P::ts_json()
+        T::ts_json()
     }
 
     fn neon_ts_collect_of(&self, decls: &mut BTreeMap<String, String>) {
-        P::ts_json_collect(decls);
+        T::ts_json_collect(decls);
     }
 }
 

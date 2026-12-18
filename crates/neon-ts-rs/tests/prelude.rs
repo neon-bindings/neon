@@ -7,7 +7,7 @@
 use std::marker::PhantomData;
 
 use neon_ts_rs::prelude::*;
-use neon_typescript::{ProvidedJson as _, ProviderProbe, TsJsonProbe};
+use neon_typescript::{ProviderProbe, TsJsonProbe};
 
 /// The probe for `T` at an export whose provider is `provider`.
 fn probe_for<T: ?Sized, P>(_provider: PhantomData<P>) -> TsJsonProbe<T, P> {

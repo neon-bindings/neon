@@ -186,15 +186,18 @@
 //! A probe is a ladder too, whose rungs choose how to describe the type:
 //!
 //! - [`TsJsonProbe<T, P>`](neon_typescript::TsJsonProbe), for JSON, has three
-//!   rungs: `T: TsJson`, then `P: JsonProvider<T>`, then `unknown`.
+//!   rungs: `P: JsonProvider<T>`, then `T: TsJson`, then `unknown`.
 //! - [`TsFromJsProbe<T, P>`], for bare arguments, has three: `T: TsFromJs<P>`,
 //!   then `T: TsFromJs<Builtin>`, then `unknown`.
 //! - [`TsIntoJsProbe<T, P>`], for bare returns, has three: `T: TsIntoJs<P>`,
 //!   then `T: TsIntoJs<Builtin>`, then `unknown`.
 //!
-//! (The `Builtin` rungs mean that importing an adapter never loses a type that
-//! Neon could describe without it: a nested payload that implements `TsJson`
-//! but not the adapter's trait.) All three use the same method names,
+//! The provider comes first in all three, so a payload is spelled the same
+//! whether it's the whole JSON value or nested inside another conversion,
+//! where only the provider is consulted. (The `Builtin` rungs mean that
+//! importing an adapter never loses a type that Neon could describe without
+//! it: one that implements `TsJson` but not the adapter's trait.) All three
+//! use the same method names,
 //! `neon_ts_type_of` and `neon_ts_collect_of`, so the generated code can call
 //! whichever probe the chain chose without knowing which it is.
 //!
@@ -534,10 +537,7 @@ impl<Q: ?Sized> JsonStage<Q> {
 
 // `OptionStage<X>`: an `Option<Json<Q>>`, the usual way to write an optional
 // JSON argument, is `Q`'s JSON shape, optional, described by the JSON probe,
-// like a top-level `Json<Q>`. (The bare `Option` and `Json` impls would give
-// the same type, but they consult only the provider, so `Q`'s `TsJson` impl, if
-// it has one, wouldn't be preferred, as it is everywhere else at the top
-// level.) Any other `Option<X>` is the bare `Option`.
+// like a top-level `Json<Q>`. Any other `Option<X>` is the bare `Option`.
 
 #[cfg(feature = "serde")]
 impl<Q> OptionStage<crate::types::extract::Json<Q>> {
@@ -593,7 +593,7 @@ pub mod prelude {
         OptionStageFallback as _, PeelLazyLockFallback as _, PeelResultFallback as _,
         TsFromJsBuiltin as _, TsFromJsFallback as _, TsIntoJsBuiltin as _, TsIntoJsFallback as _,
     };
-    pub use neon_typescript::{BuiltinProvider as _, ProvidedJson as _, TsJsonFallback as _};
+    pub use neon_typescript::{BuiltinJson as _, BuiltinProvider as _, TsJsonFallback as _};
 }
 
 // The `(&shape)` borrows mirror the generated code, where autoref
