@@ -105,14 +105,14 @@ for the result.
 
 ### What goes into the file?
 
-Suppose we add a function that looks up a search hit by document ID
-and returns it as JSON. Here's how the addon author makes the definition
-of a hit available to Neon.
+Suppose a second module exports a function that looks up a search hit
+by document ID and returns it as JSON. Here's how the addon author
+makes the definition of a hit available to Neon.
 
 ```rust
 use neon_ts_rs::prelude::*;
 
-#[derive(serde::Serialize, TS, DTS)]
+#[derive(serde::Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 struct SearchHit {
     doc_id: u32,
@@ -120,9 +120,10 @@ struct SearchHit {
 }
 ```
 
-`TS` lets the Rust library [ts-rs](https://github.com/Aleph-Alpha/ts-rs)
-describe a hit in TypeScript. `DTS` lets Neon include that description
-in the single `.d.ts` file it generates for all the addon's exports.
+Deriving `TS` lets the Rust library [ts-rs](https://github.com/Aleph-Alpha/ts-rs)
+describe `SearchHit` in TypeScript. The import tells Neon to use ts-rs
+for JSON in this module's exports. Here are the two lines Neon generates
+for the lookup function and its result type.
 
 ```typescript
 export type SearchHit = { docId: number; score: number | null };

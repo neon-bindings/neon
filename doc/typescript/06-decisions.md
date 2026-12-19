@@ -22,9 +22,9 @@ can ask them for and why an addon sometimes needs an import.
 
 | Component | Responsibility | Depends on |
 |---|---|---|
-| `neon-typescript` | The `TsJson` trait, built-in descriptions, declaration collection and the shared type used to look up a provider | Neither Neon nor serde nor a generator |
+| `neon-typescript` | `JsonProvider`, `ProviderProbe`, the `Builtin` provider with its `TsJson` implementations, and declaration collection | Neither Neon nor serde nor a generator |
 | `neon` and its export macros | Describe Neon's conversions, decide how each position crosses the boundary and assemble the file | `neon-typescript` when generation is enabled |
-| `neon-ts-rs` and its macros | Provide `DTS`, connect ts-rs types to `TsJson` and collect the declarations they use | `neon-typescript` and ts-rs |
+| `neon-ts-rs` | Supply the `TsRs` provider, select it through `UseTsRs` and collect the declarations used by ts-rs types | `neon-typescript` and ts-rs |
 | Addon | Choose a provider, configure serialization and supply any overrides | Neon and whichever providers it uses |
 
 ### Why Neon delegates the interpretation of serde attributes
@@ -69,13 +69,10 @@ adapter*. Versions and download counts are historical context.
   that determine a Neon call.
 
 We started with ts-rs. A future `neon-specta` adapter could let authors
-derive `specta::Type` and a corresponding bridge to share types with Tauri.
-That adapter is future work. A [bridge derive](04-generation.md#the-bridge-derive)
-supplies a `TsJson` implementation that delegates to an external library.
-Different types in a single signature can use different bridges because
-Neon knows how to ask each one for its description. Applying two bridge
-derives to *one* type would create conflicting implementations. A manual
-implementation is also a full participant in this design.
+derive `specta::Type` and share types with Tauri. Each module can select
+one adapter for its exports. An addon could use different adapters in
+different modules. The cost is that a single export can't combine two
+adapters to describe its JSON types.
 
 ### What we tested
 
@@ -98,18 +95,17 @@ a *whole addon*? The answer changed how we handle optional JSON payloads
 
 ## Drawbacks
 
-For a type from another crate, the declaration can depend on an import
-whose use is visible only in generated code. Removing the adapter
-prelude from a module that relies on it can turn a parameter into
-`unknown` without affecting the Rust signature or JavaScript behavior.
-Types referenced only through that parameter can disappear from the
-declaration file. Rust counts the generated use of the import, so
-an unused import warning is reliable.
+The declaration of a function can depend on an import whose use is
+visible only in generated code. Moving `display` to a module without
+the adapter import changes its parameter from `SearchHit | string` to
+`unknown`. A type referenced only through that parameter can disappear
+from the file. Rust counts the generated use of the import, so an unused
+import warning is reliable for that build.
 
-For a type the addon owns, deriving `DTS` makes the description
-available wherever the type is used. The cost is an adapter dependency
-in the crate that defines it. [Shared types crates](05-conversion-reference.md#a-shared-types-crate)
-can keep that dependency optional.
+The import can also change the declarations of other exports in that
+module. For example, a function returning a map with numeric keys can
+now require changes to a TypeScript loop over the keys.
+[Decision 19](#19-describe-a-json-type-once) explains the choice.
 
 The addon also depends on two libraries' interpretations
 of the same serde attributes. If the serializer and ts-rs disagree, the
@@ -129,12 +125,12 @@ intricate set of generated Rust method calls.
 |---|---|
 | What should a provider return, and how much should Neon rewrite? | [1–3](#1-return-declaration-text-first) |
 | How can an adapter support types from other crates and remain independent of Neon? | [4–6](#4-let-an-adapter-describe-foreign-types-at-the-export) |
-| Why does Neon use two traits for bare conversions and one for JSON? | [7–9](#7-describe-each-conversion-separately) |
+| Why describe bare arguments and results separately and share one JSON shape? | [7–9](#7-describe-each-conversion-separately) |
 | What happens when information is missing or a declaration gets out of sync with JavaScript? | [10–12](#10-use-unknown-when-a-description-is-missing) |
 | How faithfully can TypeScript describe arrays, buffers and objects? | [13–14](#13-distinguish-copies-from-handles) |
 | What precision is possible for JSON and class identity? | [15–16](#15-use-the-serialized-representation-for-numbers-and-keys) |
 | Which work belongs to the Rust compiler, and which can wait until the file is requested? | [17–18](#17-let-rust-resolve-the-whole-type) |
-| Why derive both `TS` and `DTS` on JSON data types? | [19](#19-describe-a-json-type-once) |
+| How does one `TS` derive cover every use of a JSON type? | [19](#19-describe-a-json-type-once) |
 
 ### 1. Return declaration text first
 
@@ -179,11 +175,12 @@ foreign trait for this foreign container. A derive can't change a type in
 another crate. If the map falls back to `unknown`, collection stops there.
 Even `import type { Field }` can then fail in an unrelated consumer.
 
-The [lookup mechanism](04-generation.md#how-the-last-call-finds-a-provider) gives the adapter a place to
-participate. The shared crate supplies a type called `TsJsonProbe<T>`.
-The adapter defines its own extension trait and can legally implement
-that trait for the probe. It can now ask the addon's version of the
-generator about the entire map.
+The [provider lookup](04-generation.md#how-the-export-selects-a-provider)
+takes place at the export. The adapter owns `TsRs`, so it can implement
+`JsonProvider<T>` for `TsRs` for every `T` its version of ts-rs supports.
+The provider can then describe the whole map, even when the map is
+inside `Either`. The same implementation collects the definition of
+`Field` in either position.
 
 Two other designs had higher costs.
 
@@ -198,20 +195,21 @@ Two other designs had higher costs.
 
 ### 5. Import the adapter where it is used
 
-The prelude groups `TS` and `DTS` with the anonymous import
-`pub use crate::TsJsonExt as _;`. The module that defines a data type
-can bring both derives into scope with `use neon_ts_rs::prelude::*;`.
-If the type moves to another module, the derives and the import go
-with it.
+The prelude re-exports `TS` and imports `UseTsRs` anonymously. The
+first name is useful where a type is defined. The second selects the
+provider where an export is defined. Often that's the same module and
+a single `use neon_ts_rs::prelude::*;` does both jobs. For types from a
+[shared crate](05-conversion-reference.md#a-shared-types-crate), only
+the addon needs the adapter. It can import `neon_ts_rs::UseTsRs as _`
+alone.
 
-There is a second use for that import. When an export uses a type
-that implements only `TS`, Rust looks for extension methods in scope
-where the export macro expands. The prelude in that module makes the
-adapter available to all its exports. Importing just `TsJsonExt as _`
-works, too. In the tantivy-node integration that more specific import
-needed a comment to explain its purpose.
+The import belongs to the module so that every export there uses the
+same provider. If two adapters supply `neon_ts_provider` in scope,
+the lookup is ambiguous. We want Rust to report that ambiguity when
+generation is enabled. Silently choosing one could change the meaning
+of every declaration in the module.
 
-Three ways to hide the import had drawbacks.
+We considered ways to hide the import.
 
 - A Neon Cargo feature could select ts-rs and emit the import. Neon would
   then have to depend on a particular adapter and know about every new
@@ -219,27 +217,27 @@ Three ways to hide the import had drawbacks.
   crate-wide configuration to set once in Rust.
 - An adapter-specific export macro or marker would repeat the choice for
   every export.
-- A single `use neon_ts_rs::DTS;` could import a derive and an
-  extension trait in different namespaces. A bound of `T: DTS`
-  would then refer to the extension trait, even though the derive
-  implements `TsJson`. Naming the extension trait `TsJsonExt` keeps
-  that distinction visible.
+- Giving a derive and the adapter selection trait the same name would
+  let one import serve both purposes. In a trait bound that name would
+  refer to the selection trait, even though the derive implements a
+  different trait.
 
-Initially this import helped with `Json<T>` but missed `Option<Json<T>>`.
-Only three of the eleven data types in the tantivy-node integration
-needed the bridge derive. It was easier to put it on all eleven than
-to learn which three. Looking through the outer `Option` let the
-prelude cover all eleven. That matters for types defined in other
-crates. For types the addon owns, [Decision 19](#19-describe-a-json-type-once)
-takes a different lesson from the same experience.
+In the tantivy-node integration an early version of the import covered
+`Json<T>` but missed `Option<Json<T>>`. Three of eleven data types
+needed an extra derive. It was easier to put it on all eleven than
+to learn which three. Recognizing `Option` specially covered those
+eleven types but left the same problem for other conversions.
+[Decision 19](#19-describe-a-json-type-once) generalizes the solution.
 
 ### 6. Keep the shared contract independent
 
-Moving `TsJson` into `neon` wouldn't relax Rust's orphan rules. The adapter
-would still need a shared probe on which to implement its own trait and
-would now depend on a particular version of Neon. Keeping `TsJsonProbe`
-beside `TsJson` in a small, stable crate lets adapters follow the generators
-they serve.
+The adapter needs a common type on which to implement its selection
+trait. Rust allows `neon-ts-rs` to implement `UseTsRs` for
+`ProviderProbe` because the adapter owns the trait. Placing
+`ProviderProbe` and `JsonProvider` alongside `Builtin` and `TsJson` in
+`neon-typescript` lets the adapter depend only on this small shared
+crate and its generator. Putting the probe in `neon` would tie the
+adapter to a particular version of Neon.
 
 ### 7. Describe each conversion separately
 
@@ -251,15 +249,16 @@ pointers described as opaque boxes kept that description inside JSON,
 where their contents are serialized.
 
 One alternative was to put separate argument and return methods on a
-single trait in the shared crate. Rust's orphan rules make that hard. Neon's bare `Vec<T>` conversion depends on Neon's
-`Binary` trait. The shared crate can't depend back on Neon, and Neon can't
-implement a foreign trait for `Vec<T>`. Restricting bare support to types
+single trait in the shared crate. Rust's orphan rules make that hard.
+Neon's bare `Vec<T>` conversion depends on Neon's `Binary` trait. The
+shared crate can't depend back on Neon, and Neon can't implement a
+foreign trait for `Vec<T>`. Restricting bare support to types
 that agree with JSON would lose useful information for `Option` and `Vec`
 and leave the smart-pointer problem unresolved.
 
-The division into three traits lets each crate describe the conversions
-it knows about. The mapping from `Vec<T>` to a typed array lives in Neon.
-The mapping from `Vec<T>` to a JSON array lives in the shared crate.
+Separate traits let each crate describe the conversions it knows about.
+The mapping from `Vec<T>` to a typed array lives in Neon. The built-in
+mapping from `Vec<T>` to a JSON array lives in the shared crate.
 Each mapping can then use the bounds required by its own conversion.
 
 ### 8. Name the traits after those conversions
@@ -273,15 +272,9 @@ longer, while `Shape` alone didn't identify the target language.
 The `Json` in `TsJson` identifies the Neon conversion. Consider
 `Option<u32>`. As JSON its type is `number | null`. As a bare
 argument it accepts `number | null | undefined`, and as a bare result
-it produces `number | undefined`. Calling just the first trait
-`DTS` would suggest that it gave the declaration for all three
-uses.
-
-The derive has a different audience. An addon author sees `DTS`
-next to `TS`. Its name says what it adds to the existing ts-rs
-description of the type. It makes that description available to Neon's
-declaration generator. [Decision 19](#19-describe-a-json-type-once)
-explains the choice.
+it produces `number | undefined`. `TsJson` describes the first case
+for the built-in provider. `JsonProvider<T>` lets an adapter supply that
+same kind of description using its own generator.
 
 ### 9. Start with one JSON shape for both directions
 
@@ -402,8 +395,15 @@ For a JSON map, deriving an index type from an arbitrary Rust key type
 could produce invalid TypeScript. Neon's built-in implementation uses
 `Record<string, V>`, which follows the representation of keys in JSON
 objects. The cost is that a caller can supply strings that don't parse
-as the required key type. An external provider with more information
-about the key can be more specific.
+as the required key type.
+
+In modules that import the ts-rs adapter, a `HashMap<u32, V>` gets a
+numeric index signature even as a top-level JSON argument. It rules out
+keys like `"abc"` and still supports `m["7"]`. The provider can also
+make mistakes. Its spelling for `bool` keys is invalid TypeScript.
+We leave the handling of keys to ts-rs, including for fields inside
+types it generates. The [map key reference](05-conversion-reference.md#map-keys)
+records the consequences for callers.
 
 ### 16. Use a symbol for the class brand
 
@@ -435,14 +435,16 @@ Three valid Rust spellings demonstrate why this is fragile.
 Generating method calls on the whole type lets Rust handle the alias
 and identify the successful value without that guesswork.
 
-The final provider lookup must also occur where the export is defined.
-Moving it into a generic helper changes what the compiler can prove.
-For an unconstrained `T`, Rust would select the fallback when checking
-the helper. Adding a `T: TsJson` bound would exclude
-[types from other crates](05-conversion-reference.md#types-defined-in-other-crates)
-that implement only `TS`. And asking ts-rs about `Json<SearchHit>`
-would ask about Neon's wrapper. The adapter needs to see the enclosed
-`SearchHit`.
+Two decisions need the context of the export. First,
+`(&ProviderProbe).neon_ts_provider()` needs the adapter trait in scope.
+A helper defined inside Neon wouldn't see the addon's import. Second,
+the final probe needs a concrete type. For an unconstrained `T`, Rust
+would select the fallback when checking a generic helper.
+
+Once the compiler has selected a provider and a conversion, ordinary
+generic code can carry that choice through the conversion. For example,
+`Json<SearchHit>` asks the selected provider about `SearchHit`. The
+adapter never needs a description of Neon's `Json` wrapper.
 
 ### 18. Run the declaration generator on demand
 
@@ -464,109 +466,130 @@ Should the author have to go back and edit the definition of
 `SearchHit`? The JSON for a hit is exactly the same in all three
 functions.
 
-Deriving `TS` and `DTS` together lets the author decide how to
-describe a hit before knowing all the places the addon will use one.
-The two derives share a single description. ts-rs can use it to write
-its own files. Neon can use it alongside the other types that appear
-in the addon's exports.
+K.J. suggested making the provider a type that the export can pass to
+Neon's conversions. The module that defines `display` already knows to
+use ts-rs. The code that describes `Either` only needs to pass that
+choice along to its two alternatives. When `Json<SearchHit>` asks the
+provider about `SearchHit`, the answer comes from the same `TS` derive
+as in `echoHit` and `bestHit`.
 
-#### Why two derives?
+This works just as well if the hit comes from another crate. It even
+works when the JSON payload is a foreign container such as
+`IndexMap<String, FieldDescriptor>`. The addon can use any type ts-rs
+supports without having to add a Neon-specific implementation to it.
 
-**Derive only what each signature needs.** The adapter import was
-designed to support types from other crates. It also lets a local
-type get by with `TS` alone in `echoHit` and `bestHit`. That saves
-one derive until the author adds `display`. Then the Rust build still
-succeeds, but the new parameter silently becomes `unknown`. Explaining
-the failure requires explaining where Rust looks up an adapter. The
-[coverage table](05-conversion-reference.md#what-the-adapter-can-describe-at-an-export)
-is useful for maintainers, but it makes a poor rule for choosing an
-annotation on a struct.
+#### Why try the selected provider first?
 
-**Combine the derives in `#[typescript]`.** We implemented an
-attribute macro that added the `TS` derive and generated the `TsJson`
-implementation. It saved one name in the derive list, but introduced
-rules of its own.
+Consider `Vec<f64>`. Both Neon and ts-rs can describe it. Inside a
+struct that derives `TS`, ts-rs describes the vector as `Array<number>`.
+Inside `Either<Json<Vec<f64>>, String>`, the generic implementation
+passes the module's chosen provider down to `Json`. With the adapter
+import, that also gives `Array<number>`. Giving the built-in description
+priority at the top level would make the spelling depend on where the
+same vector appeared.
 
-An attribute macro sees only the attributes that follow it. Placing
-`#[typescript]` after an existing `#[derive(TS)]` made the macro add
-`TS` a second time. Rust reported conflicting implementations. The
-same failure occurred when the author imported `TS` under another
-name. The macro could inspect a path but couldn't resolve the import.
+We therefore try the selected provider first in every position. If it
+can't describe the conversion, the [probe](04-generation.md#what-if-the-selected-provider-cant-describe-the-type)
+tries again with `Builtin`. This preserves support for types that only
+have a `TsJson` implementation.
 
-Authors using `#[ts(...)]` options still needed to know about `TS`.
-And recommending the prelude in every exporting module led to unused
-import warnings when the types were already annotated elsewhere.
-Using the two derives directly avoids the ordering and name resolution
-problems. [Decision 5](#5-import-the-adapter-where-it-is-used)
-explains where the import belongs.
+| JSON value | Built-in provider | With the ts-rs adapter |
+|---|---|---|
+| `Vec<f64>` | `number[]` | `Array<number>` |
+| `HashMap<String, f64>` | `Record<string, number>` | `{ [key in string]: number }` |
+| `HashMap<u32, f64>` | `Record<string, number>` | `{ [key in number]: number }` |
+| `Result<i32, String>` as data | `{ Ok: number; Err?: never } \| { Err: string; Ok?: never }` | `{ Ok : number } \| { Err : string }` |
 
-**Hide a second copy of the struct inside a derive.** A derive can't
-add another derive to its input. It could emit a private copy of the
-type, derive `TS` on the copy and delegate to it. A recursive field
-like `children: Vec<Tree>` would still name the original `Tree`.
-Preserving references, type names, generic bounds and helper attributes
-would become the adapter's responsibility. With the two derives,
-ts-rs works on the original type.
+The first two differences are cosmetic, as in [Decision 3](#3-keep-each-providers-spelling).
+The last two affect callers. A numeric index signature rejects some
+invalid keys but makes `Object.keys` less convenient. The ts-rs
+[`Result` union](05-conversion-reference.md#results-stored-as-data)
+admits both keys at once and requires narrowing before reading `x.Ok`.
+We also inherit the [boolean key limitation](05-conversion-reference.md#map-keys)
+for top-level maps. Special cases in Neon would leave the same issues
+inside structs whose definitions come entirely from ts-rs.
 
-**Teach the export macro to look inside more conversions.** Recognizing
-`Either` would fix `display` as long as each alternative was simple
-enough. An alternative could itself be an `Either`. Each additional
-layer would need another lookup in the module that defines the export,
-where the adapter is in scope and Rust knows the concrete types.
-A fixed sequence of such lookups can't cover arbitrary nesting. A
-`TsJson` implementation on the data type works with the ordinary
-generic implementations at every level.
+#### What does it cost?
+
+The provider choice is resolved at compile time. It adds no runtime
+work to a JavaScript call. The implementation adds a provider lookup,
+a built-in fallback to each bare probe and a type parameter to each
+bare implementation. It removes the adapter's derive crate. It also
+lets the macro send bare arguments and results directly to their probes
+without intermediate types for `Json` and `Option`.
+
+The following median times compare builds before and after introducing
+the provider parameter on the N-API test addon. Its 198 exports make
+it a particularly concentrated test of the generated code.
+
+| Operation | Before | After |
+|---|---|---|
+| Incremental `cargo check` | 0.82 s | 0.86 s |
+| Incremental build | 1.26 s | 1.32 s |
+| Non-incremental `cargo check` | 1.95 s | 2.02 s |
+| Non-incremental build | 3.98 s | 4.22 s |
+
+The increase was about 4–6% on this fixture. Removing the intermediate
+steps later left those times similar or slightly faster and the test
+addon's declarations byte-for-byte unchanged.
+
+#### Alternatives we tried or considered
 
 **Implement `TsJson` for every type that implements `TS`.** Rust's
-orphan rules prevent the adapter from providing that blanket
-implementation. The [bridge derive](04-generation.md#the-bridge-derive)
-can implement `TsJson` in the crate that owns the data type.
+orphan rules forbid `impl<T: TS> TsJson for T` in the adapter. It owns
+neither the trait nor the type. With `JsonProvider<T>`, the adapter
+owns the implementing type, `TsRs`.
 
-#### Why call the derive `DTS`?
+**Add a second derive.** An earlier design used `#[derive(TS, DTS)]`.
+The `DTS` derive implemented `TsJson` in the crate that owned the
+struct, forwarding both methods to ts-rs. This worked for local types.
+For types in shared crates it meant adding an adapter dependency there.
+For a foreign container nested in `Either`, the addon had nowhere to
+put the derive.
 
-We first named the derive `TsJson` after the trait it implements.
-Alongside `TS` that name made the two sound redundant. With its
-default `serde-compat` feature, ts-rs already describes the JSON
-representation of a hit. It even has a `TS::decl` method and can
-write declarations to `.ts` files.
+We tried several names for that second derive. `TsJson` sounded
+redundant next to `TS`, which already interprets serde attributes.
+`TsDeclare` named the job, and `DTS` named the file the type would
+appear in. The provider design removes the need to teach that
+distinction at all.
 
-The contribution specific to Neon is the type's part of the addon's
-declaration file. `DTS` names that file, which authors already know by
-its extension, and pairs with `TS`:
+**Combine the derives in `#[typescript]`.** We implemented an attribute
+macro that added the `TS` derive and generated the `TsJson` implementation.
+An attribute macro sees only the attributes that follow it. Placing
+`#[typescript]` after an existing `#[derive(TS)]` made the macro add
+`TS` twice. Rust reported conflicting implementations. The same problem
+arose when the author imported `TS` under another name. The macro could
+inspect a path but couldn't resolve the import. And authors using
+`#[ts(...)]` options still needed to know about `TS`.
 
-- `TS` defines the type in TypeScript.
-- `DTS` lets Neon generate a `.d.ts` file with the type.
+**Wrap the `TS` derive.** A derive can't add another derive to its
+input. A wrapper could emit a private copy of the type, derive `TS` on
+the copy and delegate to it. A recursive field like `children: Vec<Tree>`
+would still name the original `Tree`. Preserving references, type names,
+generic bounds and helper attributes would become the adapter's
+responsibility. The prelude now re-exports ts-rs's own derive.
 
-Like ts-rs's `TS`, the name is an initialism written in capitals. There
-is precedent for a derive having a different name from the trait it
-implements. In strum, `EnumIter` implements `IntoEnumIterator`.
-
-We also considered four other names.
-
-- `TsDeclare` named the job, the “d” in `.d.ts`, and read as a verb
-  alongside `Serialize` and `Deserialize`. In review it proved less
-  intuitive than naming the file itself.
-- `NeonTs` identifies the library but leaves it unclear why the type
-  also needs ts-rs.
-- `TsDisplay` suggests formatting a value, like `std::fmt::Display`.
-  ts-rs can already render TypeScript text.
-- `TsDescribe` says little about what the derive adds. `TS` already
-  describes the type.
+**Teach the export macro about more conversions.** Recognizing `Either`
+would fix `display` for simple alternatives. Each alternative can itself
+be an `Either`. A fixed sequence of method calls in the exporting module
+can't handle arbitrary nesting. Passing the provider through the generic
+implementations lets Rust follow the type as far as needed.
 
 ## Compatibility and release
 
-**Rust API.** The three traits, `generate()` and macro attributes follow
-the semver guarantees of their defining crates. The adapter versions
-the `DTS` derive and `TsJsonExt` together. Metadata
-under `macro_internal` can change in any release.
+**Rust API.** The public traits, `generate()` and macro attributes follow
+the semver guarantees of their defining crates. The adapter supplies
+`TsRs` and `UseTsRs`. Metadata under `macro_internal` can change in
+any release.
 
-**Existing ts-rs users.** Adding `DTS` to a type that already
-derives `TS` leaves the JavaScript values accepted and produced by
-the addon unchanged. Declarations can become more precise. For
-`display` the parameter changes from `unknown` to `SearchHit | string`,
-so an invalid call can become a TypeScript error. Built-in container
-descriptions also take precedence where they now apply. In `bestHit`,
-`Array<SearchHit>` becomes the equivalent `SearchHit[]`.
+**Existing ts-rs users.** Types that already implement `TS` need no
+additional derive. Importing the adapter in each exporting module leaves
+the JavaScript values accepted and produced by the addon unchanged.
+Declarations can become more precise. For `display` the parameter
+changes from `unknown` to `SearchHit | string`, so an invalid call can
+become a TypeScript error. The import also gives ts-rs priority for
+standard library types in that module, as described in
+[Decision 19](#why-try-the-selected-provider-first).
 
 **Generated files.** Exact text is still outside the semver guarantee.
 A Neon upgrade may require regenerating checked-in files. Box names
@@ -584,9 +607,9 @@ suite's compiler version.
 
 ### Delivery sequence
 
-1. Define `TsJson` and its built-in implementations, then supply an
-   in-tree ts-rs adapter with collection, the `DTS` bridge
-   derive and the extension trait.
+1. Define `JsonProvider`, `ProviderProbe` and the `Builtin` provider
+   backed by `TsJson`. Supply an in-tree ts-rs adapter with `TsRs`,
+   `UseTsRs` and declaration collection.
 2. Describe Neon's bare conversions alongside their implementations, add
    box brands and probes, and expose generation through Rust and JavaScript.
 3. Have the function and class macros select conversions, handle results,

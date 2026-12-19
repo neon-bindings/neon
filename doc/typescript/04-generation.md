@@ -26,7 +26,7 @@ use neon::types::extract::Json;
 use neon_ts_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, TS, DTS)]
+#[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 struct SearchHit {
     doc_id: u32,
@@ -62,71 +62,42 @@ the method calls that describe those conversions without invoking
 
 | Stage | What happens to `lookup` | Implementation |
 |---|---|---|
-| Expansion of `TS` and `DTS` | ts-rs describes `SearchHit` and the adapter makes the description available to Neon. | `ts-rs`, `neon-ts-rs-macros` and `neon-ts-rs` |
+| Expansion of `TS` | The derive generates an implementation of `TS` for `SearchHit` from its fields and attributes. | `ts-rs` |
 | Expansion of `#[neon::export]` | The macro records the exported name, parameter names and code to describe each type. | `crates/neon-macros/src/ts.rs`, `export/` and `class/` |
-| Type checking | Rust sees through `Lookup<SearchHit>` and resolves the methods that can describe `SearchHit`. | `crates/neon/src/typescript/dispatch.rs` |
+| Type checking | Rust selects the module's JSON provider, resolves `Lookup<SearchHit>` and finds the methods that describe the hit. | `crates/neon/src/typescript/dispatch.rs` |
 | Linking | The description of `lookup` joins the descriptions from other modules. | `TYPE_METADATA` in `crates/neon/src/macro_internal/mod.rs` |
 | Module initialization | Neon installs the getter that makes generation available to JavaScript. | `crates/neon/src/context/internal.rs` |
 | Generation | Neon calls the description code, collects `SearchHit`, checks names across the module and renders the file. | `crates/neon/src/typescript.rs` |
 
-## What the two derives generate
+## How Neon gets a type description from ts-rs
 
-Neon can ask for the TypeScript description of a hit in two places.
-For `lookup`, the generated code can name `SearchHit` directly. For
-[`display`](02-json.md#a-hit-or-a-message), the code that describes
-`Either<L, R>` has to describe its left alternative for any supported
-`L`. That code lives in Neon. It can't depend on ts-rs or see imports
-in the module that defines `display`.
+Consider two uses of the same hit. In `lookup` the successful result is
+`Json<SearchHit>`. In [`display`](02-json.md#a-hit-or-a-message), the
+argument is `Either<Json<SearchHit>, String>`. The code in Neon that
+describes `Either<L, R>` needs descriptions of both `L` and `R`. It has
+no dependency on ts-rs and can't see the imports in `display`'s module.
+How can it get the same definition of `SearchHit` as `lookup`?
 
-The adapter connects two traits.
+The export passes its choice of **JSON provider** to the code that
+describes the conversion. A provider is a Rust type `P`. The bound
+`P: JsonProvider<T>` means that `P` can supply a TypeScript expression
+and supporting declarations for the JSON representation of `T`.
 
-- `ts_rs::TS` describes a Rust type in TypeScript. Its derive reads
-  fields, serde attributes and ts-rs options.
-- `neon_typescript::TsJson` describes the JSON representation of a Rust
-  type for Neon. It gives Neon's generic conversions a way to obtain
-  that description independently of the library that produced it.
+| Provider | Where it's defined | Which types it can describe |
+|---|---|---|
+| `Builtin` | `neon-typescript` | Types implementing `TsJson`, including Neon's built-in descriptions and hand-written implementations |
+| `TsRs` | `neon-ts-rs` | Types implementing `ts_rs::TS + 'static` |
 
-Deriving `TS` gives `SearchHit` the first implementation. Options such
-as `#[ts(rename = "Hit")]` on a type and `#[ts(optional)]` on a field
-are interpreted by ts-rs.
+The adapter implements `JsonProvider<T>` for `TsRs` once, for every
+`T: TS + 'static + ?Sized`. Rust permits this blanket implementation
+because the adapter owns `TsRs`. It works even when the addon owns
+neither `T` nor its `TS` implementation.
 
-### The bridge derive
-
-The **bridge derive**, `neon_ts_rs::DTS`, implements `TsJson`
-by delegating to the type's `TS` implementation. The two names reflect
-two ways of looking at the same code. An addon author uses `DTS`
-to contribute a type to Neon's declaration file. A maintainer working
-on the `Json<T>` conversion looks for `T: TsJson`, just as a maintainer
-working on bare arguments looks for `TsFromJs`.
-[Decision 8](06-decisions.md#8-name-the-traits-after-those-conversions)
-explains the naming convention.
-
-Why generate this code for each type? The adapter owns neither
-`neon_typescript::TsJson` nor the arbitrary `T` in a blanket
-`impl<T: ts_rs::TS> TsJson for T`. Rust's orphan rules forbid that
-implementation. The crate that defines `SearchHit` can implement the
-trait for it. Here is the code the bridge generates there.
-
-```rust
-impl ::neon_ts_rs::__private::TsJson for SearchHit
-where
-    Self: ::ts_rs::TS + 'static,
-{
-    fn ts_json() -> ::std::borrow::Cow<'static, str> {
-        ::neon_ts_rs::ts_json::<Self>()
-    }
-
-    fn ts_json_collect(decls: &mut ::std::collections::BTreeMap<String, String>) {
-        ::neon_ts_rs::ts_json_collect::<Self>(decls);
-    }
-}
-```
-
-The derive places the bound on `Self` as a whole. It inherits both stronger
-bounds such as `#[ts(bound = "T: TS + Clone")]` and weaker ones allowed by
-the actual `TS` implementation. The derive inspects no fields or serde
-attributes. Fully qualified paths and the hidden trait re-export mean
-consumers need no direct dependency on `neon-typescript`.
+For `SearchHit`, the `TS` implementation comes from the derive.
+ts-rs interprets the serde attributes and options such as
+`#[ts(rename = "Hit")]` or `#[ts(optional)]`. For a generic type, the
+adapter follows the actual bounds on its `TS` implementation, including
+custom bounds such as `#[ts(bound = "T: TS + Clone")]`.
 
 ## What the export macro records
 
@@ -186,39 +157,40 @@ The answer to each question is another value whose type determines which
 methods are available at the next step. The implementation calls this
 sequence a **dispatch chain**.
 
-Here is the part of `describe_lookup_result` that selects the expression.
-The prelude in this snippet brings Neon's own fallback methods into scope.
-The import of `neon_ts_rs::prelude::*` in the `lookup` module is
-still in scope too.
+Here is the part of `describe_lookup_result` that finds the type
+expression, with intermediate values named for clarity. The macro uses
+full paths for `ProviderProbe` and `Shape`. Its `dispatch_prelude` import
+supplies Neon's fallback methods. The addon's `neon_ts_rs::prelude::*`
+import is also in scope.
 
 ```rust
-use neon::macro_internal::{dispatch_prelude::*, Shape};
+use neon::macro_internal::{dispatch_prelude::*, ProviderProbe, Shape};
 
+let provider = (&ProviderProbe).neon_ts_provider();
 let result = Shape::<Lookup<SearchHit>>::new();
 let success = (&result).neon_ts_peel_result();
-let stage = (&success).neon_ts_bare();
-let (probe, suffix) = (&stage).neon_ts_finish_return();
+let (probe, suffix) = (&success).neon_ts_bare_return(provider);
 let expression = (&probe).neon_ts_type_of();
 ```
 
-| After | Inferred value or type |
+| Step | Inferred value or type |
 |---|---|
-| Start | `Shape<Result<Json<SearchHit>, String>>` |
+| Select the module's JSON provider | `PhantomData<TsRs>` |
+| Start with the whole return type | `Shape<Result<Json<SearchHit>, String>>` |
 | Select the success type | `Shape<Json<SearchHit>>` |
-| Identify the outer conversion | `JsonStage<SearchHit>` |
-| Finish the return position | `TsJsonProbe<SearchHit>` and the empty suffix |
-| Ask the probe | The expression `SearchHit`, via its generated `TsJson` implementation |
+| Prepare to describe a bare result | `TsIntoJsProbe<Json<SearchHit>, TsRs>` and an empty suffix |
+| Ask for the type expression | `SearchHit` |
 
-The value called `probe` represents the last question in the chain.
-Now that Rust has established which type crosses the boundary, is there
-a provider for it? The `suffix` is extra text needed by the surrounding
-conversion. It's empty here. For an optional JSON argument it can add
-` | null | undefined` without changing the description of the inner type.
+The **probe** carries the type to describe and the provider to use.
+Here Rust finds an implementation of `TsIntoJs<TsRs>` for
+`Json<SearchHit>` because `TsRs` implements `JsonProvider<SearchHit>`.
+That implementation asks ts-rs for the name of the hit.
 
-The collection closure repeats the chain and ends with
-`(&probe).neon_ts_collect_of(decls)`. The two closures must select the
-same provider. Otherwise a name in the signature could be missing from
-the file or have the wrong definition.
+The closure appends the `suffix` to the expression if needed. For
+example, an optional JSON argument adds ` | null | undefined` to
+the inner type. The collection closure repeats the chain and ends with
+`(&probe).neon_ts_collect_of(decls)`. Both closures must select the same
+provider or a name in the signature could lack its definition.
 
 ### How one method call chooses between two answers
 
@@ -244,129 +216,146 @@ The [dispatch module](#maintainer-checklist-for-a-new-conversion) calls the orde
 method a **ladder**. That order solves one question. The chain above
 combines the results of several such questions.
 
-### Why the order of questions matters
+### How the export selects a provider
 
-One step can recognize an outer wrapper without knowing yet how the
-inner type will be handled. For example, both `Json<P>` and
-`Json<Option<Q>>` match the type `Json<Option<u32>>`. Rust wouldn't let
-us define overlapping methods for those two cases on `Shape`.
+The provider lookup uses the same technique. Rust resolves
+`(&ProviderProbe).neon_ts_provider()` in the module that defines the
+export. Both candidates are trait methods.
 
-Instead `bare` first distinguishes `JsonStage<P>`, `OptionStage<X>` and
-`BareStage<W>`. The finishing method on each stage then handles its own
-cases. That is how `Json<Option<T>>` and `Option<Json<T>>` can have
-different return types even though each contains the same wrappers.
+| Priority | Trait | Receiver | Result |
+|---|---|---|---|
+| 1 | `UseTsRs` from `neon-ts-rs` | `&ProviderProbe` | `PhantomData<TsRs>` |
+| 2 | `BuiltinProvider` from `neon-typescript` | `&&ProviderProbe` | `PhantomData<Builtin>` |
 
-The following sequences omit the common `neon_ts_` prefix. Here `bare`
-means the macro starts on the ordinary Neon path. Its
-first lookup can still discover a `Json` wrapper. The final
-question about the provider is common to all rows.
+The adapter prelude imports `UseTsRs` anonymously. Without it or an
+equivalent import, Rust takes the extra borrow and selects `Builtin`.
+Two adapters in scope at the first priority make the method call
+ambiguous. This is a compile error when declaration generation is enabled.
+
+The result carries the choice as a type parameter. Both providers are
+empty enums. No provider instance is constructed.
+
+### Which steps does the macro emit?
+
+Each position has a short sequence of steps on `Shape`. Only the last
+step takes the provider and returns a probe and suffix. The table omits
+the common `neon_ts_` prefix.
 
 | Position | Steps |
 |---|---|
-| Bare argument | `bare → finish_param` |
-| Bare return or bare class property | `peel_result → bare → finish_return` |
-| JSON argument | `json_param` |
-| JSON function or method return | `peel_result → json_return` |
-| JSON class property | `json_return` |
+| Bare argument | `bare_param(provider)` |
+| Bare return or bare class property | `peel_result → bare_return(provider)` |
+| JSON argument | `json_param(provider)` |
+| JSON function or method return | `peel_result → json_return(provider)` |
+| JSON class property | `json_return(provider)` |
 | Exported constant or static | `peel_lazy_lock`, then the corresponding class-property sequence |
 
-### How the last call finds a provider
+A returned `Result` determines whether the call succeeded. A JSON
+property containing a `Result` serializes it as data, so that row keeps
+both variants.
 
-For a JSON payload, one more candidate fits between the direct method
-and the fallback. An adapter can define a trait method on the same
-receiver as the direct method. That gives the following priority for
-`(&probe).neon_ts_type_of()`.
+A bare argument usually goes straight to the bare argument probe.
+There is one exception. A `Json<Option<R>>` argument accepts `undefined`
+as well as the serialized values of `Option<R>`. The `bare_param` step
+returns a JSON probe for `R` and the suffix ` | null | undefined`.
+The `json_param` step does the same for `Option<R>` in a JSON export.
 
-| Priority | Candidate | Receiver | Answer |
+Why doesn't `bare_param` also have a special method for `Json<T>`?
+Both methods would apply to `Json<Option<u32>>`. Rust disallows
+overlapping inherent methods. The ordinary bare conversions already
+handle `Json<T>` and `Option<Json<T>>`. A future pair of overlapping
+cases would need separate steps, each examining one layer of the type.
+
+## How the provider reaches a nested JSON value
+
+The traits for bare conversions take the provider `P` as a type
+parameter. The methods below describe the values accepted and produced
+by a type `T`. They correspond to Neon's `TryFromJs` and `TryIntoJs`
+conversions. The third row describes the JSON that serde writes.
+
+| Question | Bound | Type expression | Supporting declarations |
 |---|---|---|---|
-| 1 | Inherent method on `TsJsonProbe<T>` where `T: TsJson` | `&TsJsonProbe<T>` | Built-in, hand-written or bridge implementation |
-| 2 | Adapter trait `TsJsonExt` for `TsJsonProbe<T>` where `T: TS + 'static` | `&TsJsonProbe<T>` | Ask ts-rs |
-| 3 | `TsJsonFallback` for `&TsJsonProbe<T>` | `&&TsJsonProbe<T>` | `unknown`, no declarations |
+| What does a bare argument accept? | `T: TsFromJs<P>` | `ts_from_js()` | `ts_from_js_collect` |
+| What does a bare result produce? | `T: TsIntoJs<P>` | `ts_into_js()` | `ts_into_js_collect` |
+| How does `T` appear in JSON? | `P: JsonProvider<T>` | `ts_json()` | `ts_json_collect` |
 
-The direct method wins when both apply to the same receiver. The
-fallback still needs an extra borrow. The bare probes `TsFromJsProbe`
-and `TsIntoJsProbe` have only the first and last choices because a JSON
-provider has no information about bare conversions.
-
-For `lookup` both of the first two candidates apply. `DTS`
-supplies the `TsJson` implementation, so the first wins. Its methods
-delegate to ts-rs. The same implementation lets the description of
-`Either<Json<SearchHit>, String>` use `SearchHit` as the left side of
-a union. There the ordinary Rust bound on `Json<T>` requires
-`T: TsJson`. No adapter lookup takes place inside `Either`.
-
-Why keep the second candidate? Suppose `lookup` returns a type from a
-dependency that implements `TS` alone. The generated method call is
-in the module that defines `lookup`. Rust knows the concrete type there
-and the prelude import brings `TsJsonExt` into scope. This is enough
-for the adapter to supply the expression and supporting declarations.
-Without the import the third candidate returns `unknown`.
-
-The macro can bring its own fallback traits into scope anonymously
-through `dispatch_prelude::*`. Only the addon knows which adapter to
-import. Without that import the second candidate disappears.
-
-Another consequence of resolving methods in the addon's module is that
-unrelated traits there may contribute methods. Every step and every
-probe method has a `neon_ts_` prefix to reduce the risk of a collision.
-An unrelated blanket implementation could otherwise supply arbitrary
-text at the last step or make the next step fail to compile.
-
-## The three traits
-
-We use the names `TsFromJs` and `TsIntoJs` for the traits that describe
-bare conversions. They correspond to Neon's existing `TryFromJs` and
-`TryIntoJs` traits. The JSON trait, `TsJson`, describes the data serde writes as JSON.
-The [conversion reference](05-conversion-reference.md) lists the implementations.
-
-| Question the declaration generator asks | Trait | Type expression | Supporting declarations |
-|---|---|---|---|
-| What does a bare argument accept? | `TsFromJs` in `neon` | `ts_from_js()` | `ts_from_js_collect` |
-| What does a bare result produce? | `TsIntoJs` in `neon` | `ts_into_js()` | `ts_into_js_collect` |
-| How is this value represented in JSON? | `TsJson` in `neon-typescript` | `ts_json()` | `ts_json_collect` |
-
-In `lookup`, the bare argument `id` has the type expression `number`
-and no supporting declarations. For the successful result, the generated
-`TsJson` implementation supplies the expression `SearchHit` and collects
-the supporting declaration of `SearchHit`. Both methods use the same
-adapter functions as the extension trait.
-
-Here are the essential parts of the three traits.
+Consider `display` again. Its argument is
+`Either<Json<SearchHit>, String>`. These are the relevant bounds,
+with method bodies omitted.
 
 ```rust
-pub trait TsJson {
+impl<P, L: TsFromJs<P>, R: TsFromJs<P>> TsFromJs<P> for Either<L, R> { /* … */ }
+impl<P: JsonProvider<T>, T> TsFromJs<P> for Json<T> { /* … */ }
+impl<P> TsFromJs<P> for String { /* … */ }
+```
+
+1. `Either` passes the same `P` to both alternatives and joins their
+   expressions with ` | `. It also collects declarations from both.
+2. On the left, `Json<SearchHit>` asks `P` to describe `SearchHit`.
+   For `P = TsRs` this gives the name and definition of `SearchHit`.
+3. On the right, `String` accepts `string` for any `P`.
+
+The result is `SearchHit | string`. The same reasoning works with
+another `Either` inside the first. Only `Json` needs to ask the provider
+about a payload. On the return path, both `Json<T>` and `&Json<T>` use
+`P` to describe `T`. Primitive types and generated class implementations
+work for any `P`.
+
+### What if the selected provider can't describe the type?
+
+For each probe, Rust first tries an inherent method, then a trait method
+on the same receiver, then a fallback requiring one more borrow.
+
+| Probe | Inherent method | Trait method | Extra borrow |
+|---|---|---|---|
+| `TsJsonProbe<T, P>` | `P: JsonProvider<T>` | `BuiltinJson` if `T: TsJson` | `unknown` |
+| `TsFromJsProbe<T, P>` | `T: TsFromJs<P>` | `TsFromJsBuiltin` if `T: TsFromJs<Builtin>` | `unknown` |
+| `TsIntoJsProbe<T, P>` | `T: TsIntoJs<P>` | `TsIntoJsBuiltin` if `T: TsIntoJs<Builtin>` | `unknown` |
+
+This ordering keeps a type describable when the addon imports an
+adapter that lacks support for it. The retry applies to the *whole type
+in the probe*. For `display` that means trying both sides of `Either`
+with `TsRs`, then both with `Builtin`. There is no independent choice
+of provider inside each alternative. If neither attempt works, the
+parameter is `unknown` and contributes no declarations.
+
+Every method in these lookups has a `neon_ts_` prefix. An unrelated
+blanket implementation in scope at the export could otherwise supply
+arbitrary text at the last step or make the next step fail to compile.
+
+### Trait definitions
+
+These are the essential parts of the provider and bare traits.
+
+```rust
+pub trait JsonProvider<T: ?Sized> {
     fn ts_json() -> Cow<'static, str>;
-    fn ts_json_decl() -> Option<Cow<'static, str>> { None }
-    fn ts_json_collect(decls: &mut BTreeMap<String, String>) {
-        if let Some(decl) = Self::ts_json_decl() {
-            insert_decl(decls, Self::ts_json().into_owned(), decl.into_owned());
-        }
-    }
+    fn ts_json_collect(_: &mut BTreeMap<String, String>) {}
 }
 
-pub trait TsFromJs: Sealed {
+pub trait TsFromJs<P>: Sealed {
     fn ts_from_js() -> Cow<'static, str>;
     fn ts_from_js_collect(_: &mut BTreeMap<String, String>) {}
 }
 
-pub trait TsIntoJs: Sealed {
+pub trait TsIntoJs<P>: Sealed {
     fn ts_into_js() -> Cow<'static, str>;
     fn ts_into_js_collect(_: &mut BTreeMap<String, String>) {}
 }
 ```
 
 `Cow` allows a borrowed literal for a primitive and an owned string for
-a composite. The distinct method names avoid ambiguity for a type like
-`String` that implements all three traits. No trait parses serde attributes
-or requires a TypeScript AST.
+a composite. The methods distinguish the conversions without requiring
+a TypeScript syntax tree. The bare traits in `neon::typescript` are
+sealed along with the conversions. Neon owns their implementations,
+including those generated by its class macro.
 
-The bare traits are sealed along with the conversions. Neon owns their
-implementations, including the class impls generated by its macros.
-Other crates can implement `TsJson` for their own types.
-[Decisions 6–9](06-decisions.md#6-keep-the-shared-contract-independent) explain why
-these traits live in different crates.
+`Builtin` delegates to `TsJson`. Other crates can implement that trait
+for their own types, as in the [manual example](05-conversion-reference.md#a-manual-implementation).
+[Decisions 6–9](06-decisions.md#6-keep-the-shared-contract-independent)
+explain why these traits live in different crates.
 
-### Collecting the complete set of declarations
+## Collecting the complete set of declarations
 
 A function can refer to a named type in its receiver, a parameter or its
 result. Classes and globals can introduce additional references. Each
@@ -376,7 +365,8 @@ description contributes what it needs to a shared
 text arrives under the same name it preserves the first declaration and
 records the conflict for reporting.
 
-The default `ts_json_collect` above handles a single type declaration.
+The default `TsJson::ts_json_collect` collects the optional declaration
+returned by `ts_json_decl`.
 A composite type has to follow the references inside that declaration.
 For example, a map can mention a named type only through one of its
 generic arguments. Losing that reference would leave the map in the file

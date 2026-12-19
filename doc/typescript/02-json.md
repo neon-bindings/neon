@@ -7,9 +7,9 @@
 A search engine can give JavaScript a hit as an ordinary object with
 two properties, `docId` and `score`. We want every function that takes
 or returns a hit to use the same TypeScript definition. The addon author
-derives `TS` and `DTS` on the Rust struct. Neon can then use that
-definition even in a function that takes a list of hits or accepts
-either a hit or a message.
+derives `TS` on the Rust struct and imports `neon_ts_rs::prelude::*`
+in each module that exports those functions. The same definition works
+for a single hit, a list of hits and a choice between a hit and a message.
 
 ## Motivation
 
@@ -98,7 +98,7 @@ Here is the complete example with type information.
 use neon_ts_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, TS, DTS)]
+#[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 struct SearchHit {
     doc_id: u32,
@@ -111,30 +111,27 @@ fn echo_hit(hit: SearchHit) -> SearchHit {
 }
 ```
 
-The new import brings `TS` and `DTS` into scope. Why does one
-struct need two derives for TypeScript? Consider these two lines from
-the addon's `.d.ts` file.
+Neon now generates these two lines.
 
 ```typescript
 export type SearchHit = { docId: number; score: number | null };
 export declare function echoHit(hit: SearchHit): SearchHit;
 ```
 
-The first line is a definition that ts-rs can generate on its own.
-Deriving `TS` on `SearchHit` lets ts-rs read the fields and the
-`rename_all` attribute to produce that definition.
+The first line comes from deriving `TS` on `SearchHit`. That's where
+ts-rs learns that the field is called `docId`. The second line comes
+from the export of `echo_hit`. Neon needs a name for the parameter
+type and the return type, and a definition for that name.
 
-Neon assembles one file for all the addon's exports and all the types
-those exports use. To write the second line, Neon needs
-a name to put in both the parameter and the return type. It also needs
-the definition on the first line. Deriving `DTS` lets Neon ask
-`SearchHit` for its part of the file. The answer comes from the same
-`TS` implementation that ts-rs uses.
+The import connects the two lines. It brings `TS` into scope for the
+derive and tells Neon to ask ts-rs about JSON types in this module's
+exports. Suppose `SearchHit` already lives in a library that uses
+ts-rs. Then the struct can stay exactly as it is. Importing the adapter
+in the module that exports `echo_hit` is enough.
 
-The JavaScript call still produces an object with the same two
-properties. The `json` option on `echo_hit` selects the conversion.
-Adding the derives to `SearchHit` lets TypeScript catch the spelling
-mistake in `hit.doc_id` without changing how the call runs.
+The `json` option on `echo_hit` still determines what happens at runtime.
+Adding type information lets TypeScript catch the spelling mistake in
+`hit.doc_id` without changing the JavaScript call.
 
 ## A list of hits
 
@@ -148,12 +145,12 @@ fn best_hit(hits: Vec<SearchHit>) -> Option<SearchHit> {
 }
 ```
 
-Neon already knows how to describe a list and an optional result in
-JSON. All it needs from the adapter is the description of a single hit.
-The new function adds one line to the file.
+The adapter asks ts-rs about the whole argument, `Vec<SearchHit>`,
+and the whole result, `Option<SearchHit>`. The new function adds one
+line to the file.
 
 ```typescript
-export declare function bestHit(hits: SearchHit[]): SearchHit | null;
+export declare function bestHit(hits: Array<SearchHit>): SearchHit | null;
 ```
 
 The result of `bestHit([])` is `null`. The result of
@@ -170,7 +167,7 @@ a name used by that expression.
 |---|---|---|
 | `u32` | `number` | None |
 | `SearchHit` | `SearchHit` | The definition of `SearchHit` |
-| `Vec<SearchHit>` | `SearchHit[]` | The same definition of `SearchHit` |
+| `Vec<SearchHit>` | `Array<SearchHit>` | The same definition of `SearchHit` |
 | `Option<SearchHit>` as a result | `SearchHit \| null` | The same definition of `SearchHit` |
 
 Neon collects the supporting declarations from both functions and
@@ -197,9 +194,9 @@ fn display(result: Either<Json<SearchHit>, String>) -> String {
 }
 ```
 
-Only one alternative uses JSON. The same two derives on `SearchHit`
-still suffice. Neon combines the description of a hit with the type
-of the other alternative.
+Neon describes `Either` as a union. Only the first alternative uses
+JSON, so Neon asks ts-rs to describe `SearchHit` and combines the
+answer with its own description of a bare `String`.
 
 ```typescript
 export declare function display(result: SearchHit | string): string;
@@ -234,25 +231,23 @@ declared result promise a property that is actually absent.
 
 ## How we teach this
 
-> Derive `TS` and `DTS` on each struct or enum the addon
-> exchanges as JSON. `TS` lets ts-rs describe the type in TypeScript.
-> `DTS` lets Neon ask the type for its part of the addon's
-> `.d.ts` file.
+> Derive `TS` on each type the addon exchanges as JSON. Import
+> `neon_ts_rs::prelude::*` in each module with exports that use those
+> types.
 
-What does JavaScript see? For a class instance, the answer is an
-object with methods. For a JSON hit, it's the data serde writes. Only
-the struct definition says that the Rust field `doc_id` becomes
-`docId`. That's where the two derives belong. The import
-`use neon_ts_rs::prelude::*;` brings them both into scope.
+Suppose `display` moves to a new module. The new module imports
+`SearchHit` from the original one. The hit still has its TypeScript
+definition, so why does the declaration now say
+`display(result: unknown): string`?
 
-Suppose the addon adds a function that accepts an optional list of
-hits. Does `SearchHit` need to change? Its JSON representation is the
-same. Neon already knows how to describe an optional argument and a
-list. All it needs from `SearchHit` is the same definition it used for
-a single hit.
+The derive belongs to the type. The choice to use ts-rs belongs to
+the module that exports the function. Adding `use neon_ts_rs::prelude::*;`
+to the new module restores `SearchHit | string`. Within that module,
+a function can take one hit, a list of hits or a hit inside `Either`
+without any further change to `SearchHit`.
 
-[The conversion reference](05-conversion-reference.md#json-provider-coverage) covers
-types defined in other crates and types that already have TypeScript
-definitions.
+[The conversion reference](05-conversion-reference.md#json-provider-coverage)
+covers shared crates, third-party containers and the effect of the
+import on built-in types.
 
 [Next · Classes, boxes and names →](03-objects-and-names.md)
