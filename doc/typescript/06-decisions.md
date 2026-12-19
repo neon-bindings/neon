@@ -131,6 +131,7 @@ intricate set of generated Rust method calls.
 | What precision is possible for JSON and class identity? | [15–16](#15-use-the-serialized-representation-for-numbers-and-keys) |
 | Which work belongs to the Rust compiler, and which can wait until the file is requested? | [17–18](#17-let-rust-resolve-the-whole-type) |
 | How does one `TS` derive cover every use of a JSON type? | [19](#19-describe-a-json-type-once) |
+| Why keep the traits for bare conversions internal? | [20](#20-keep-the-bare-traits-internal) |
 
 ### 1. Return declaration text first
 
@@ -263,8 +264,9 @@ Each mapping can then use the bounds required by its own conversion.
 
 ### 8. Name the traits after those conversions
 
-`TsFromJs` goes with `TryFromJs`, `TsIntoJs` with `TryIntoJs`, and `TsJson`
-with `Json<T>`. The old name `TypeScript` suggested a single answer.
+The internal traits `TsFromJs` and `TsIntoJs` correspond to `TryFromJs`
+and `TryIntoJs` respectively. The public trait `TsJson` describes the
+payload of `Json<T>`. The old name `TypeScript` suggested a single answer.
 `TsSerde` would suggest format independence, yet numbers and object keys
 are specific to JSON here. `TypeScriptJson` and its counterparts were
 longer, while `Shape` alone didn't identify the target language.
@@ -575,12 +577,36 @@ be an `Either`. A fixed sequence of method calls in the exporting module
 can't handle arbitrary nesting. Passing the provider through the generic
 implementations lets Rust follow the type as far as needed.
 
+### 20. Keep the bare traits internal
+
+An addon can supply a JSON description for its own type. For a bare
+conversion, Neon already defines both the conversion and its TypeScript
+description. The traits that supply those descriptions are sealed.
+The export macros need them, but addon authors have no implementations
+to write. The [conversion reference](05-conversion-reference.md#bare-types)
+records what each conversion accepts and produces.
+
+When we added the provider parameter, callers had to specify it even
+for a bare `f64`. To get the same behavior as an export without an
+adapter, they had to name `neon_typescript::Builtin` from another crate.
+
+We could have kept the traits public once we gave `P` a default and
+re-exported `Builtin`. That would still commit Neon to supporting
+the provider parameter under semver and put dozens of implementations
+in the public API docs. Keeping the traits internal lets them evolve
+alongside the macros that use them.
+
 ## Compatibility and release
 
-**Rust API.** The public traits, `generate()` and macro attributes follow
-the semver guarantees of their defining crates. The adapter supplies
-`TsRs` and `UseTsRs`. Metadata under `macro_internal` can change in
-any release.
+**Rust API.** `neon::typescript` exposes `generate()` and `GenerateError`.
+It also re-exports two traits, `TsJson` and `JsonProvider`, along with
+the `Builtin` provider. The ts-rs adapter supplies `TsRs` and `UseTsRs`.
+These public APIs and the macro attributes follow the semver guarantees
+of their defining crates.
+
+`TsFromJs`, `TsIntoJs` and the metadata used by the macros are internal.
+Their hidden paths under `neon::macro_internal` and their definitions
+can change in any release.
 
 **Existing ts-rs users.** Types that already implement `TS` need no
 additional derive. Importing the adapter in each exporting module leaves

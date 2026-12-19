@@ -24,10 +24,12 @@ set of values.
 ## Bare types
 
 A bare argument requires a Rust implementation of `TryFromJs`. A bare
-return requires `TryIntoJs`. The corresponding descriptions come from
-`TsFromJs<P>` and `TsIntoJs<P>`. Here `P` is the [JSON provider](#json-provider-coverage)
-for any `Json<T>` inside the conversion. These traits are sealed, so
-Neon controls which implementations exist.
+return requires `TryIntoJs`. Neon describes each bare conversion itself.
+When a conversion contains a `Json<T>`, the export's [JSON provider](#json-provider-coverage)
+describes `T`. For example, in `Either<Json<SearchHit>, String>`,
+Neon forms the union and describes the string. The provider describes
+the hit. [Chapter 4](04-generation.md#how-the-provider-reaches-a-nested-json-value)
+explains how the provider reaches that part of the argument.
 
 **Unsupported** means the corresponding bare conversion doesn't exist.
 For example, the following export fails to compile.
