@@ -525,7 +525,7 @@ walks through method resolution and explains how to add a step.
 Both modules are crate-private. Only the items needed by downstream
 macro expansions are re-exported through `neon::macro_internal`.
 
-For the public view, `cargo neon-doc` includes the `typescript` feature
+For the public view, `cargo +nightly neon-doc` includes the `typescript` feature
 and omits both private modules.
 
 [Next · Conversion reference →](05-conversion-reference.md)
