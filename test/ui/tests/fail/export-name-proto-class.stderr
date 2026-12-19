@@ -1,0 +1,5 @@
+error: `__proto__` can't be used as an export name: setting it on the module's exports replaces their prototype instead of adding an export
+ --> tests/fail/export-name-proto-class.rs:4:30
+  |
+4 | #[neon::export(class, name = "__proto__")]
+  |                              ^^^^^^^^^^^

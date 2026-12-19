@@ -1,0 +1,5 @@
+error: class name `arguments` isn't allowed: classes are strict-mode code, where `eval` and `arguments` can't be bindings; rename the type, or export it under another class name with `#[neon::export(class(name = "..."))]`
+ --> tests/fail/class-name-from-type.rs:6:6
+  |
+6 | impl arguments {
+  |      ^^^^^^^^^

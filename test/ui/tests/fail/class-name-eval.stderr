@@ -1,0 +1,5 @@
+error: class name `eval` isn't allowed: classes are strict-mode code, where `eval` and `arguments` can't be bindings
+ --> tests/fail/class-name-eval.rs:4:29
+  |
+4 | #[neon::export(class(name = "eval"))]
+  |                             ^^^^^^

@@ -78,6 +78,10 @@ fn parse<'cx>(cx: &mut Cx<'cx>, s: &str) -> JsResult<'cx, JsValue> {
 
 /// Wrapper for converting between `T` and [`JsValue`](crate::types::JsValue) by
 /// serializing with JSON.
+///
+/// JSON has no representation for non-finite numbers, so `NaN` and `±Infinity`
+/// in a `Json` value become `null`. To pass them to JavaScript as numbers, use a
+/// bare `f64` instead.
 pub struct Json<T>(pub T);
 
 impl<'cx, T> TryFromJs<'cx> for Json<T>

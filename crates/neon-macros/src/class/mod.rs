@@ -1,8 +1,8 @@
 mod meta;
 
-use super::name::is_valid_js_identifier;
+use super::name::{is_valid_js_identifier, replace_self_in_type};
 use proc_macro2::TokenStream;
-use syn::{spanned::Spanned, Ident, ImplItemFn, Type};
+use syn::{spanned::Spanned, Ident, ImplItemFn};
 
 struct ClassItems {
     consts: Vec<syn::ImplItemConst>,
@@ -74,7 +74,7 @@ fn generate_method_wrapper(
     let internal_name = &sig.ident;
     let external_name_string = match &meta.name {
         Some(name) => name.value(),
-        None => crate::name::to_camel_case(&internal_name.to_string()),
+        None => crate::name::to_camel_case(&syn::ext::IdentExt::unraw(internal_name).to_string()),
     };
     let external_name_str = &external_name_string[..];
     let is_mut = is_receiver_mutable(sig);
@@ -819,17 +819,55 @@ fn group_class_items(items: Vec<syn::ImplItem>) -> Result<ClassItems, syn::Error
 }
 
 pub(crate) fn class(
-    _attr: proc_macro::TokenStream,
+    attr: proc_macro::TokenStream,
     item: proc_macro::TokenStream,
 ) -> proc_macro::TokenStream {
-    class_with_name(_attr, item, None)
+    // A bare class isn't exported by the macro, so it only takes the
+    // TypeScript options. They're accepted whether or not the `typescript`
+    // feature is on, so turning the feature off never breaks a build.
+    let mut options = ClassOptions::default();
+    let parser = syn::meta::parser(|meta| {
+        if meta.path.is_ident("ts_skip") {
+            options.ts_skip = true;
+            Ok(())
+        } else if meta.path.is_ident("ts_no_constructor") {
+            Err(meta.error(
+                "`ts_no_constructor` was removed; to keep JavaScript from constructing the class, \
+                 move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript",
+            ))
+        } else if meta.path.is_ident("name") {
+            Err(meta.error(
+                "`#[neon::class]` doesn't export the class, so it has no name to set; \
+                 use `#[neon::export(class(name = \"...\"))]` to export a renamed class",
+            ))
+        } else {
+            Err(meta.error("unsupported `#[neon::class]` argument; expected `ts_skip`"))
+        }
+    });
+    syn::parse_macro_input!(attr with parser);
+
+    class_with_options(proc_macro::TokenStream::new(), item, options)
 }
 
-pub(crate) fn class_with_name(
+#[derive(Default)]
+pub(crate) struct ClassOptions {
+    pub custom_class_name: Option<String>,
+    /// The module export binding, when the class is exported by
+    /// `#[neon::export(class)]` (which may differ from the class name).
+    pub export_name: Option<String>,
+    pub ts_skip: bool,
+}
+
+pub(crate) fn class_with_options(
     _attr: proc_macro::TokenStream,
     item: proc_macro::TokenStream,
-    custom_class_name: Option<String>,
+    options: ClassOptions,
 ) -> proc_macro::TokenStream {
+    let ClassOptions {
+        custom_class_name,
+        export_name,
+        ts_skip,
+    } = options;
     let mut impl_block = syn::parse_macro_input!(item as syn::ItemImpl);
 
     // Parse the item as an implementation block
@@ -847,7 +885,27 @@ pub(crate) fn class_with_name(
             panic!("class must be implemented for a type name");
         }
     };
-    let class_name = custom_class_name.unwrap_or_else(|| class_ident.to_string());
+    let class_name = match custom_class_name {
+        // Already checked by `#[neon::export(class(...))]`, with its own span.
+        Some(name) => name,
+        // The class is named after the Rust type, which can still be a name
+        // JavaScript rejects (a type named `eval`, or a raw identifier).
+        None => {
+            let name = class_ident.to_string();
+            if let Some(error) = crate::name::js_class_name_error(&name) {
+                return syn::Error::new(
+                    class_ident.span(),
+                    format!(
+                        "{error}; rename the type, or export it under another class name with \
+                         `#[neon::export(class(name = \"...\"))]`"
+                    ),
+                )
+                .into_compile_error()
+                .into();
+            }
+            name
+        }
+    };
 
     // Group the items into `const` and `fn` categories
     let ClassItems {
@@ -910,6 +968,18 @@ pub(crate) fn class_with_name(
                 .into();
             }
 
+            // Hiding a constructor JavaScript can still call would make the
+            // declarations stricter than the runtime.
+            if meta.ts_skip {
+                return syn::Error::new_spanned(
+                    &ctor.sig.ident,
+                    "`ts_skip` isn't supported on the constructor; to keep JavaScript from \
+                     constructing the class, move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript",
+                )
+                .to_compile_error()
+                .into();
+            }
+
             Some(meta)
         }
         None => None,
@@ -920,14 +990,9 @@ pub(crate) fn class_with_name(
             let mut params = Vec::new();
             for (i, arg) in sig.inputs.iter().enumerate() {
                 match arg {
-                    syn::FnArg::Typed(pat_type) => {
-                        params.push(match pat_type.pat.as_ref() {
-                            syn::Pat::Ident(ident) => ident.ident.to_string(),
-                            // Rust identifiers can't begin with '$' so this can't conflict
-                            // with any user-provided identifiers.
-                            _ => format!("$arg{}", i),
-                        });
-                    }
+                    // A synthetic name, not the Rust one: a Rust identifier isn't
+                    // always a JavaScript one (`r#type`).
+                    syn::FnArg::Typed(_) => params.push(format!("$arg{i}")),
                     syn::FnArg::Receiver(_) => {
                         return syn::Error::new_spanned(
                             arg,
@@ -957,21 +1022,6 @@ pub(crate) fn class_with_name(
         }
     };
 
-    let ctor_infers: Vec<Type> = match &constructor {
-        Some(ImplItemFn { sig, .. }) => sig
-            .inputs
-            .iter()
-            .map(|_| {
-                Type::Infer(syn::TypeInfer {
-                    underscore_token: Default::default(),
-                })
-            })
-            .collect::<Vec<_>>(),
-        None => {
-            vec![]
-        }
-    };
-
     let ctor_param_list = ctor_params.join(", ");
     let ctor_arg_list = format!(
         "{}{}",
@@ -983,10 +1033,14 @@ pub(crate) fn class_with_name(
     let mut prototype_patches = String::new();
     let method_ids = fns.iter().map(|f| f.sig.ident.clone()).collect::<Vec<_>>();
     let mut method_metas = Vec::new();
+    let mut method_js_names = std::collections::HashMap::new();
 
-    for f in &fns {
+    for (method_index, f) in fns.iter().enumerate() {
         let fn_name = f.sig.ident.to_string();
-        method_names.push_str(&format!(", {fn_name}Method"));
+        // A synthetic binding, not one derived from the Rust name (`r#type`
+        // isn't a JavaScript identifier).
+        let method_binding = format!("$method{method_index}");
+        method_names.push_str(&format!(", {method_binding}"));
         // syn::parse_macro_input!(attr with parser);
         let mut parsed = meta::Meta::default();
 
@@ -1017,9 +1071,43 @@ pub(crate) fn class_with_name(
         }
         let js_name = match parsed.name.clone() {
             Some(name) => name.value(),
-            None => crate::name::to_camel_case(&fn_name),
+            None => {
+                crate::name::to_camel_case(&syn::ext::IdentExt::unraw(&f.sig.ident).to_string())
+            }
         };
-        prototype_patches.push_str(&format!("\n    prototype.{js_name} = {fn_name}Method;"));
+
+        // A method name can be any string (it's quoted below), but a few would
+        // silently break the class, and a repeated name would silently replace
+        // the earlier method.
+        let name_span = match &parsed.name {
+            Some(name) => name.span(),
+            None => f.sig.ident.span(),
+        };
+        if js_name == "constructor" || js_name == "__proto__" {
+            return syn::Error::new(
+                name_span,
+                format!(
+                    "`{js_name}` can't be used as a method name: it would replace the class's own `{js_name}`"
+                ),
+            )
+            .to_compile_error()
+            .into();
+        }
+        if let Some(previous) = method_js_names.insert(js_name.clone(), fn_name.clone()) {
+            return syn::Error::new(
+                name_span,
+                format!(
+                    "duplicate method name `{js_name}`: `{previous}` and `{fn_name}` would both be `{js_name}` in JavaScript"
+                ),
+            )
+            .to_compile_error()
+            .into();
+        }
+
+        prototype_patches.push_str(&format!(
+            "\n  $prototype[{}] = {method_binding};",
+            crate::name::js_string_literal(&js_name)
+        ));
         method_metas.push(parsed);
     }
 
@@ -1030,9 +1118,13 @@ pub(crate) fn class_with_name(
     let mut property_wrappers = Vec::new();
     let mut used_js_names = std::collections::HashSet::with_capacity(consts.len()); // Pre-allocate
 
-    for const_item in &consts {
+    for (property_index, const_item) in consts.iter().enumerate() {
         let const_name = &const_item.ident;
-        let property_id = quote::format_ident!("__{const_name}Property");
+        let property_id = quote::format_ident!(
+            "__{}Property",
+            const_name,
+            span = proc_macro2::Span::call_site()
+        );
 
         // Parse property attributes
         let mut property_meta = meta::PropertyMeta::default();
@@ -1071,8 +1163,28 @@ pub(crate) fn class_with_name(
                 }
                 name_value
             }
-            None => const_name.to_string(),
+            None => syn::ext::IdentExt::unraw(const_name).to_string(),
         };
+
+        // A class's own `prototype` can't be redefined, so this would throw
+        // when the module loads. A static `constructor` would shadow the
+        // `constructor` every function inherits, and TypeScript can't declare
+        // one (TS18006), so it's rejected like a method of that name.
+        let reserved_reason = match js_property_name.as_str() {
+            "prototype" => Some("the class's own `prototype` can't be redefined"),
+            "constructor" => Some("it would replace the class's inherited `constructor`"),
+            _ => None,
+        };
+        if let Some(reason) = reserved_reason {
+            let message =
+                format!("`{js_property_name}` can't be used as a static property name: {reason}");
+            return match &property_meta.name {
+                Some(name) => syn::Error::new_spanned(name, message),
+                None => syn::Error::new_spanned(const_name, message),
+            }
+            .to_compile_error()
+            .into();
+        }
 
         // Check for name collisions
         if !used_js_names.insert(js_property_name.clone()) {
@@ -1083,11 +1195,14 @@ pub(crate) fn class_with_name(
         }
 
         // Add to parameter list for JavaScript function
-        property_names.push(property_id.to_string());
+        // A synthetic binding for the getter, as for methods.
+        let property_binding = format!("$property{property_index}");
+        property_names.push(property_binding.clone());
 
         // Add property assignment in JavaScript (immutable const properties)
         property_assignments.push(format!(
-            "\n    Object.defineProperty({class_name}, '{js_property_name}', {{ value: {property_id}(), enumerable: true }});"
+            "\n  Object.defineProperty($external, {}, {{ value: {property_binding}(), enumerable: true }});",
+            crate::name::js_string_literal(&js_property_name)
         ));
 
         // Create property getter function with JSON support
@@ -1123,44 +1238,35 @@ pub(crate) fn class_with_name(
 
     let property_assignments = property_assignments.join("");
 
+    // The class name is the only name that comes from the user. It's bound by
+    // a class expression and a function expression, so it's in scope only
+    // inside them, where the only other name referenced is the `wrap`
+    // function's, which is chosen not to be the class name. Every other
+    // binding is synthetic (`$method0`, `$arg0`, ...).
+    let mut wrap = String::from("$wrap");
+    while wrap == class_name {
+        wrap.push('$');
+    }
+
     let script = format!(
         r#"
-(function makeClass(wrap{method_names}{property_params}) {{
-  // Create the class exposed directly to JavaScript.
-  //
-  // The variables listed in method_names all come from
-  // Rust identifiers, so they cannot start with '$'.
-  function $makeExternal() {{
-    class {class_name} {{
-      constructor({ctor_param_list}) {{
-        wrap.call(this, this{ctor_arg_list});
-      }}
+(function makeClass({wrap}{method_names}{property_params}) {{
+  // The class exposed directly to JavaScript.
+  const $external = class {class_name} {{
+    constructor({ctor_param_list}) {{
+      {wrap}.call(this, this{ctor_arg_list});
     }}
-    const prototype = {class_name}.prototype;{prototype_patches}
+  }};
+  const $prototype = $external.prototype;{prototype_patches}
 
-    // Add static class properties{property_assignments}
+  // Static class properties{property_assignments}
 
-    return {class_name};
-  }}
-
-  // Create the constructor used by Neon internally to construct
-  // instances from a pre-existing Rust struct. Calling this
-  // constructor directly will not create a valid instance.
-  // Neon must wrap the resulting object with the Rust struct
-  // before it can be handed back to JavaScript to be used.
-  //
-  // The variables listed in method_names all come from
-  // Rust identifiers, so they cannot start with '$'.
-  function $makeInternal(prototype) {{
-    function {class_name}() {{ }}
-    {class_name}.prototype = prototype;
-    return {class_name};
-  }}
-
-  // The variables listed in method_names all come from
-  // Rust identifiers, so they cannot start with '$'.
-  const $external = $makeExternal();
-  const $internal = $makeInternal($external.prototype);
+  // The constructor Neon uses internally to construct instances from a
+  // pre-existing Rust struct. Calling it directly doesn't create a valid
+  // instance: Neon must wrap the resulting object with the Rust struct before
+  // it's handed back to JavaScript.
+  const $internal = function {class_name}() {{ }};
+  $internal.prototype = $prototype;
 
   return {{
     external: $external,
@@ -1169,12 +1275,6 @@ pub(crate) fn class_with_name(
 }})
 "#
     );
-
-    let make_new: TokenStream = if constructor.is_some() {
-        quote::quote! { #class_ident::new }
-    } else {
-        quote::quote! { <Self as ::std::default::Default>::default }
-    };
 
     // Generate method wrappers based on their metadata
     let method_wrappers: Vec<TokenStream> = fns
@@ -1191,13 +1291,16 @@ pub(crate) fn class_with_name(
                 Err(err) => return err.into_compile_error().into(),
             }
         }
+        // With no `new` in the class block, JavaScript can't construct the
+        // class: its constructor throws. Instances come from Rust, through the
+        // internal constructor (see `TryIntoJs`), and Rust's own constructor,
+        // if any, lives in a separate `impl` block.
         _ => {
-            // Default constructor without metadata
+            let message = format!("{class_name} cannot be constructed from JavaScript");
             quote::quote! {
-                let (this, #(#ctor_locals,)*): (Handle<JsObject>, #(#ctor_infers),*) = cx.args()?;
-                let instance = #make_new(#(#ctor_locals),*);
-                neon::object::wrap(&mut cx, this, std::cell::RefCell::new(instance))?.or_throw(&mut cx)?;
-                Ok(cx.undefined())
+                let result: neon::result::JsResult<neon::types::JsUndefined> =
+                    neon::context::Context::throw_type_error(&mut cx, #message);
+                result
             }
         }
     };
@@ -1361,13 +1464,23 @@ pub(crate) fn class_with_name(
         }
     };
 
-    // Remove #[neon(...)] attributes from methods and const items in the impl block
+    // Remove #[neon(...)] attributes from methods, their parameters, and const
+    // items in the impl block. (They've already been read from `fns`,
+    // `constructor`, and `consts`, which are separate copies.)
     for item in &mut impl_block.items {
         match item {
             syn::ImplItem::Fn(f) => {
                 f.attrs.retain(
                     |attr| !matches!(&attr.meta, syn::Meta::List(list) if list.path.is_ident("neon")),
                 );
+                for input in &mut f.sig.inputs {
+                    if let syn::FnArg::Typed(pat_type) = input {
+                        if let Err(err) = crate::name::validate_param_attrs(&pat_type.attrs) {
+                            return err.into_compile_error().into();
+                        }
+                        pat_type.attrs.retain(|attr| !attr.path().is_ident("neon"));
+                    }
+                }
             }
             syn::ImplItem::Const(c) => {
                 c.attrs.retain(
@@ -1377,6 +1490,30 @@ pub(crate) fn class_with_name(
             _ => {}
         }
     }
+
+    // --- TypeScript metadata generation ---
+    // Only emit when the `typescript` feature is enabled (via
+    // `neon/typescript` -> `neon-macros/typescript`). When off, no metadata
+    // statics or TypeScript impls are emitted for the class, so there is zero
+    // TypeScript-related cost. `cfg!` is resolved at neon-macros compile time;
+    // Cargo unifies the feature across the build graph.
+    let ts_metadata = if cfg!(feature = "typescript") {
+        let metadata = generate_ts_class_metadata(
+            &class_ident,
+            &class_name,
+            export_name.as_deref(),
+            constructor.as_ref(),
+            ctor_meta.as_ref(),
+            &fns,
+            &method_metas,
+            &consts,
+            ts_skip,
+        );
+        // Kept only if the `neon` being compiled against has the feature too.
+        quote::quote!(neon::macro_internal::typescript_metadata! { #metadata })
+    } else {
+        proc_macro2::TokenStream::new()
+    };
 
     quote::quote! {
         #impl_block
@@ -1388,6 +1525,337 @@ pub(crate) fn class_with_name(
         #impl_try_into_js
         #impl_try_from_js_ref
         #impl_try_from_js_ref_mut
+        #ts_metadata
     }
     .into()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn generate_ts_class_metadata(
+    class_ident: &syn::Ident,
+    class_name: &str,
+    export_name: Option<&str>,
+    constructor: Option<&ImplItemFn>,
+    ctor_meta: Option<&meta::Meta>,
+    methods: &[ImplItemFn],
+    method_metas: &[meta::Meta],
+    consts: &[syn::ImplItemConst],
+    ts_skip_class_meta: bool,
+) -> TokenStream {
+    use crate::ts::{literal, unit_return, Position};
+
+    let meta_name = quote::format_ident!(
+        "__NEON_TS_CLASS_META__{}",
+        class_ident,
+        span = proc_macro2::Span::call_site()
+    );
+
+    // A parameter entry: a per-param `#[neon(ts_type = "...")]` override wins;
+    // otherwise describe the boundary type (with `Self` resolved).
+    let param_entry = |i: usize, pat_type: &syn::PatType, json: bool| -> TokenStream {
+        let name_str = ts_param_name(&pat_type.pat, i);
+        let (ts_type, ts_collect) = match crate::name::extract_param_ts_type(&pat_type.attrs) {
+            Some(override_ty) => literal(&override_ty),
+            None => member_type(&pat_type.ty, class_ident, json, Position::Param),
+        };
+        quote::quote!(
+            neon::macro_internal::ParamMeta {
+                name: #name_str,
+                ts_type: #ts_type,
+                ts_collect: #ts_collect,
+            }
+        )
+    };
+
+    // --- Constructor params ---
+    let ctor_tokens = match (constructor, ctor_meta) {
+        (Some(ctor), Some(ctor_meta)) => {
+            let has_context = check_constructor_context(ctor_meta, &ctor.sig).unwrap_or(false);
+            let skip = if has_context { 1 } else { 0 };
+
+            let param_entries: Vec<TokenStream> = ctor
+                .sig
+                .inputs
+                .iter()
+                .skip(skip)
+                .enumerate()
+                .filter_map(|(i, arg)| match arg {
+                    syn::FnArg::Typed(pat_type) => Some(param_entry(i, pat_type, ctor_meta.json)),
+                    _ => None,
+                })
+                .collect();
+
+            quote::quote!(Some(neon::macro_internal::ConstructorMeta {
+                params: &[#(#param_entries),*],
+            }))
+        }
+        _ => quote::quote!(None),
+    };
+
+    // --- Methods ---
+    let method_entries: Vec<TokenStream> = methods
+        .iter()
+        .zip(method_metas.iter())
+        .filter(|(_, meta)| !meta.ts_skip)
+        .map(|(f, meta)| {
+            let fn_name = &f.sig.ident;
+            let js_name = match &meta.name {
+                Some(name) => name.value(),
+                None => crate::name::to_camel_case(&syn::ext::IdentExt::unraw(fn_name).to_string()),
+            };
+
+            // `ts_returns` is the declared return type exactly as written, so it
+            // isn't wrapped in `Promise<…>` again for an async method.
+            let is_async = meta.ts_returns.is_none()
+                && matches!(
+                    meta.kind,
+                    meta::Kind::Task | meta::Kind::AsyncFn | meta::Kind::Async
+                );
+
+            // Skip &self, optional context/channel, optional this
+            let has_context = match meta.kind {
+                meta::Kind::Async | meta::Kind::Normal => {
+                    check_context(meta, &f.sig).unwrap_or(false)
+                }
+                meta::Kind::AsyncFn | meta::Kind::Task => {
+                    check_channel(meta, &f.sig).unwrap_or(false)
+                }
+            };
+            let has_this = check_this(meta, &f.sig, has_context);
+            let skip = 1 + (has_context as usize) + (has_this as usize);
+
+            let param_entries: Vec<TokenStream> = f
+                .sig
+                .inputs
+                .iter()
+                .skip(skip)
+                .enumerate()
+                .filter_map(|(i, arg)| match arg {
+                    // A reference argument borrows a class instance
+                    // (`TryFromJsRef`), even in a `json` method; only value
+                    // arguments are deserialized from JSON.
+                    syn::FnArg::Typed(pat_type) => {
+                        let json = meta.json
+                            && matches!(ParamKind::from_type(&pat_type.ty), ParamKind::Value);
+                        Some(param_entry(i, pat_type, json))
+                    }
+                    _ => None,
+                })
+                .collect();
+
+            let (ret_type_tok, ret_collect_tok) =
+                match (&meta.ts_returns, &f.sig.output) {
+                    (Some(override_ty), _) => literal(override_ty),
+                    (None, syn::ReturnType::Default) => unit_return(meta.json),
+                    (None, syn::ReturnType::Type(_, ty)) => crate::ts::inferred_return(
+                        member_type(ty, class_ident, meta.json, Position::Return),
+                    ),
+                };
+
+            quote::quote!(
+                neon::macro_internal::MethodMeta {
+                    name: #js_name,
+                    params: &[#(#param_entries),*],
+                    ret_type: #ret_type_tok,
+                    ret_collect: #ret_collect_tok,
+                    is_async: #is_async,
+                }
+            )
+        })
+        .collect();
+
+    // --- Static properties ---
+    let property_entries: Vec<TokenStream> = consts
+        .iter()
+        .filter_map(|const_item| {
+            let const_name = &const_item.ident;
+            let const_ty = &const_item.ty;
+
+            // Parse property meta to get the JS name and json flag
+            let mut prop_meta = meta::PropertyMeta::default();
+            for attr in &const_item.attrs {
+                if let syn::Meta::List(syn::MetaList { path, tokens, .. }) = &attr.meta {
+                    if path.is_ident("neon") {
+                        let parser = meta::PropertyParser;
+                        if let Ok(parsed) = syn::parse::Parser::parse2(parser, tokens.clone()) {
+                            prop_meta = parsed;
+                        }
+                    }
+                }
+            }
+
+            if prop_meta.ts_skip {
+                return None;
+            }
+
+            let js_name = match &prop_meta.name {
+                Some(name) => name.value(),
+                None => syn::ext::IdentExt::unraw(const_name).to_string(),
+            };
+
+            // A static property's value is converted to JS like an exported
+            // `const` (a JSON `Result` is data, not control flow).
+            let resolved =
+                replace_self_in_type(const_ty, class_ident).unwrap_or_else(|| const_ty.clone());
+            let (ts_type_expr, ts_collect_expr) = crate::ts::value(&resolved, prop_meta.json);
+
+            Some(quote::quote!(
+                neon::macro_internal::PropertyMeta {
+                    name: #js_name,
+                    ts_type: #ts_type_expr,
+                    ts_collect: #ts_collect_expr,
+                }
+            ))
+        })
+        .collect();
+
+    // With no `new` in the class block, JavaScript's constructor throws, so it's
+    // declared private, rather than omitted (which would mean a public one).
+    let private_constructor = constructor.is_none();
+
+    let export_name_tokens = match export_name {
+        Some(name) => quote::quote!(Some(#name)),
+        None => quote::quote!(None),
+    };
+
+    // The name the class is declared under in TypeScript (see
+    // `ts_declaration_name`), used both in its declaration and wherever other
+    // declarations refer to it.
+    let decl_name = ts_declaration_name(class_name);
+
+    // A `then` method makes instances thenables at runtime, whether or not the
+    // method is declared, so this looks at every method, `ts_skip`ped or not.
+    let thenable = methods.iter().zip(method_metas).any(|(f, meta)| {
+        let js_name = match &meta.name {
+            Some(name) => name.value(),
+            None => {
+                crate::name::to_camel_case(&syn::ext::IdentExt::unraw(&f.sig.ident).to_string())
+            }
+        };
+        js_name == "then"
+    });
+
+    let class_meta_decl = if ts_skip_class_meta {
+        quote::quote!()
+    } else {
+        quote::quote! {
+            #[neon::macro_internal::linkme::distributed_slice(neon::macro_internal::TYPE_METADATA)]
+            #[linkme(crate = neon::macro_internal::linkme)]
+            static #meta_name: neon::macro_internal::ExportMeta =
+                neon::macro_internal::ExportMeta::Class(neon::macro_internal::ClassMeta {
+                    name: #class_name,
+                    decl_name: #decl_name,
+                    export_name: #export_name_tokens,
+                    constructor: #ctor_tokens,
+                    private_constructor: #private_constructor,
+                    thenable: #thenable,
+                    methods: &[#(#method_entries),*],
+                    static_properties: &[#(#property_entries),*],
+                });
+        }
+    };
+
+    // A class instance crosses the boundary through the class's own bare
+    // conversions, in both directions, and is declared by its class name. A
+    // skipped class has no declaration for a reference to point to, so other
+    // exports declare it `unknown` instead of naming a type that doesn't exist.
+    let ts_class_type = if ts_skip_class_meta {
+        "unknown"
+    } else {
+        &decl_name
+    };
+
+    quote::quote! {
+        impl<__P> neon::macro_internal::TsFromJs<__P> for #class_ident {
+            fn ts_from_js() -> std::borrow::Cow<'static, str> {
+                std::borrow::Cow::Borrowed(#ts_class_type)
+            }
+        }
+
+        impl<__P> neon::macro_internal::TsIntoJs<__P> for #class_ident {
+            fn ts_into_js() -> std::borrow::Cow<'static, str> {
+                std::borrow::Cow::Borrowed(#ts_class_type)
+            }
+        }
+
+        #class_meta_decl
+    }
+}
+
+/// Names that a JavaScript class can have but a TypeScript class declaration
+/// can't use as-is: TypeScript's predefined type names (`class number` is an
+/// error), and the global types Neon's declarations refer to (a class named
+/// `Date` would silently turn every `Date` parameter into that class).
+const TS_RESERVED_CLASS_NAMES: &[&str] = &[
+    // Predefined types (`declare class number` is TS2414; `undefined` is
+    // accepted but would shadow the `undefined` type).
+    "any",
+    "bigint",
+    "boolean",
+    "never",
+    "number",
+    "object",
+    "string",
+    "symbol",
+    "undefined",
+    "unknown",
+    // Global types that Neon's declarations use.
+    "Array",
+    "ArrayBuffer",
+    "ArrayBufferView",
+    "BigInt64Array",
+    "BigUint64Array",
+    "Buffer",
+    "Date",
+    "Error",
+    "Float32Array",
+    "Float64Array",
+    "Function",
+    "Int16Array",
+    "Int32Array",
+    "Int8Array",
+    "Promise",
+    "Record",
+    "Uint16Array",
+    "Uint32Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+];
+
+/// The name a class is declared under in TypeScript: its class name, or for a
+/// reserved one, an internal name (`__neon_class_Date`) that the generator
+/// re-exports under the real binding.
+fn ts_declaration_name(class_name: &str) -> String {
+    if TS_RESERVED_CLASS_NAMES.contains(&class_name) {
+        format!("__neon_class_{class_name}")
+    } else {
+        class_name.to_string()
+    }
+}
+
+/// Describe a class member's argument or return type, after replacing `Self`
+/// with the class name so it can be used in a static metadata entry.
+fn member_type(
+    ty: &syn::Type,
+    class_ident: &syn::Ident,
+    json: bool,
+    position: crate::ts::Position,
+) -> crate::ts::TsTokens {
+    let resolved = replace_self_in_type(ty, class_ident).unwrap_or_else(|| ty.clone());
+    crate::ts::boundary(&resolved, json, position)
+}
+
+/// Extract the parameter name from a pattern for TypeScript metadata.
+fn ts_param_name(pat: &syn::Pat, index: usize) -> String {
+    match pat {
+        syn::Pat::Ident(ident) => crate::name::to_camel_case(&ident.ident.to_string()),
+        syn::Pat::TupleStruct(ts) => {
+            if let Some(inner) = ts.elems.first() {
+                ts_param_name(inner, index)
+            } else {
+                format!("arg{index}")
+            }
+        }
+        _ => format!("arg{index}"),
+    }
 }

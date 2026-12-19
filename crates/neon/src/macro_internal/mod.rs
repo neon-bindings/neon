@@ -23,6 +23,11 @@ pub mod object {
 
 #[cfg(all(feature = "napi-6", feature = "futures"))]
 mod futures;
+mod receiver;
+
+#[cfg(feature = "napi-6")]
+pub(crate) use self::receiver::capture_value_of_functions;
+pub use self::receiver::receiver_from_js;
 
 type Export<'cx> = (&'static str, Handle<'cx, JsValue>);
 
@@ -31,6 +36,161 @@ pub static EXPORTS: [for<'cx> fn(&mut ModuleContext<'cx>) -> NeonResult<Export<'
 
 #[linkme::distributed_slice]
 pub static MAIN: [for<'cx> fn(ModuleContext<'cx>) -> NeonResult<()>];
+
+#[linkme::distributed_slice]
+pub static TYPE_METADATA: [ExportMeta];
+
+// ——— TypeScript metadata gate ———
+//
+// `neon-macros` is a proc-macro, built once for the host, so its `typescript`
+// feature can be on (another `neon` in the build, such as a build dependency,
+// enabled it) while the copy of `neon` a crate compiles against has it off,
+// and so lacks the probes the metadata refers to. The macros wrap their
+// TypeScript items in this macro, which keeps or discards them according to
+// how this copy of `neon` was compiled.
+
+#[cfg(feature = "typescript")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __neon_typescript_metadata {
+    ($($tokens:tt)*) => { $($tokens)* };
+}
+
+#[cfg(not(feature = "typescript"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __neon_typescript_metadata {
+    ($($tokens:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub use crate::__neon_typescript_metadata as typescript_metadata;
+
+// ——— TypeScript dispatch ———
+//
+// The macros describe each argument and return type with a dispatch chain of
+// method calls, starting from `Shape` and ending in a probe, which the compiler
+// resolves at the export. See `neon::typescript::dispatch` for how it works.
+#[cfg(feature = "typescript")]
+pub use crate::typescript::{
+    bare::{TsFromJs, TsIntoJs},
+    dispatch::{
+        prelude as dispatch_prelude, Shape, TsFromJsFallback, TsFromJsProbe, TsIntoJsFallback,
+        TsIntoJsProbe,
+    },
+};
+#[cfg(feature = "typescript")]
+pub use neon_typescript::{ProviderProbe, TsJsonFallback, TsJsonProbe};
+
+// ——— TypeScript metadata ———
+//
+// Emitted by the `#[neon::export]` / class macros into `TYPE_METADATA` and read
+// by `neon::typescript::generate()`. These types are an implementation detail
+// shared by the macros and the generator, not part of Neon's public API, so
+// their shape can change in any release.
+
+/// Metadata for a single function parameter.
+pub struct ParamMeta {
+    /// The parameter name (used in the TypeScript declaration).
+    pub name: &'static str,
+    /// Returns the TypeScript type expression for this parameter.
+    pub ts_type: fn() -> std::borrow::Cow<'static, str>,
+    /// Collects type declarations needed by this parameter.
+    pub ts_collect: fn(&mut std::collections::BTreeMap<String, String>),
+}
+
+/// Metadata for an exported function.
+pub struct FunctionMeta {
+    /// The JavaScript export name.
+    pub name: &'static str,
+    /// The receiver, if the function extracts one from JavaScript's `this`.
+    pub this: Option<ParamMeta>,
+    /// Parameter metadata.
+    pub params: &'static [ParamMeta],
+    /// Returns the TypeScript type expression for the return type.
+    pub ret_type: fn() -> std::borrow::Cow<'static, str>,
+    /// Collects type declarations needed by the return type.
+    pub ret_collect: fn(&mut std::collections::BTreeMap<String, String>),
+    /// Whether the function returns a Promise.
+    pub is_async: bool,
+}
+
+/// Metadata for a class method.
+pub struct MethodMeta {
+    /// The JavaScript method name.
+    pub name: &'static str,
+    /// Parameter metadata.
+    pub params: &'static [ParamMeta],
+    /// Returns the TypeScript type expression for the return type.
+    pub ret_type: fn() -> std::borrow::Cow<'static, str>,
+    /// Collects type declarations needed by the return type.
+    pub ret_collect: fn(&mut std::collections::BTreeMap<String, String>),
+    /// Whether the method returns a Promise.
+    pub is_async: bool,
+}
+
+/// Metadata for a class constructor.
+pub struct ConstructorMeta {
+    /// Constructor parameter metadata.
+    pub params: &'static [ParamMeta],
+}
+
+/// Metadata for a static class property.
+pub struct PropertyMeta {
+    /// The JavaScript property name.
+    pub name: &'static str,
+    /// Returns the TypeScript type expression for this property.
+    pub ts_type: fn() -> std::borrow::Cow<'static, str>,
+    /// Collects type declarations needed by this property.
+    pub ts_collect: fn(&mut std::collections::BTreeMap<String, String>),
+}
+
+/// Metadata for an exported class.
+pub struct ClassMeta {
+    /// The JavaScript class name.
+    pub name: &'static str,
+    /// The name the class is declared under in TypeScript: `name`, or an
+    /// internal name for one TypeScript can't use as a class declaration
+    /// (e.g. `number`, or `Date`, which would shadow the global type).
+    pub decl_name: &'static str,
+    /// The module export binding, if the class is exported by
+    /// `#[neon::export(class)]`. `None` for a bare `#[neon::class]`, which Neon
+    /// doesn't export, so it's declared without `export`.
+    pub export_name: Option<&'static str>,
+    /// Constructor metadata (None if there is no constructor to declare).
+    pub constructor: Option<ConstructorMeta>,
+    /// Whether to declare `private constructor();`, for a class whose
+    /// constructor is deliberately hidden (so TypeScript doesn't assume an
+    /// implicit public `constructor()`).
+    pub private_constructor: bool,
+    /// Whether instances have a `then` method in JavaScript (declared or
+    /// `ts_skip`ped), which makes them thenables that a promise adopts.
+    pub thenable: bool,
+    /// Instance methods.
+    pub methods: &'static [MethodMeta],
+    /// Static readonly properties.
+    pub static_properties: &'static [PropertyMeta],
+}
+
+/// Metadata for an exported `const` or `static`.
+pub struct GlobalMeta {
+    /// The JavaScript export name.
+    pub name: &'static str,
+    /// Returns the TypeScript type expression for the value.
+    pub ts_type: fn() -> std::borrow::Cow<'static, str>,
+    /// Collects type declarations needed by the value.
+    pub ts_collect: fn(&mut std::collections::BTreeMap<String, String>),
+}
+
+/// Metadata for an exported item.
+pub enum ExportMeta {
+    /// A function export.
+    Function(FunctionMeta),
+    /// A class export.
+    Class(ClassMeta),
+    /// A `const` or `static` export.
+    Global(GlobalMeta),
+}
 
 // Wrapper for the value type and return type tags
 pub struct NeonMarker<Tag, Return>(PhantomData<Tag>, PhantomData<Return>);

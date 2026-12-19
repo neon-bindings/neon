@@ -5,6 +5,8 @@ members = [
     "test/*",
     "bench",
 ]
+# Has its own workspace: it needs features the main workspace would unify away.
+exclude = ["test/mixed-features"]
 
 [profile.release]
 lto = true

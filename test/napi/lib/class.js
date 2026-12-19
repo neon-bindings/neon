@@ -742,6 +742,34 @@ describe("classes", function () {
   });
 });
 
+describe("names in the generated class JavaScript", function () {
+  it("allows a class named prototype", () => {
+    const instance = new addon.PrototypeNamed();
+    assert.strictEqual(addon.PrototypeNamed.name, "prototype");
+    assert.ok(instance instanceof addon.PrototypeNamed);
+    assert.strictEqual(instance.ok(), true);
+  });
+
+  it("allows a class named like an internal binding", () => {
+    const instance = new addon.WrapNamed();
+    assert.strictEqual(addon.WrapNamed.name, "$wrap");
+    assert.strictEqual(instance.ok(), true);
+  });
+
+  it("allows raw identifiers for constructor arguments and methods", () => {
+    const instance = new addon.RawIdents("x");
+    assert.strictEqual(instance.do(), "x");
+    assert.strictEqual(instance.loop(), "xx");
+    assert.strictEqual(addon.RawIdents.length, 1);
+  });
+
+  it("exports raw identifiers under their unprefixed names", () => {
+    assert.strictEqual(addon.match(), "match");
+    assert.strictEqual(addon.CONST, 9);
+    assert.ok(!("r#match" in addon) && !("r#CONST" in addon));
+  });
+});
+
 describe("constructor features", function () {
   const {
     FallibleCounter,
@@ -898,6 +926,39 @@ describe("constructor features", function () {
         count: 1000,
       });
       assert.strictEqual(config.count(), 1000);
+    });
+  });
+
+  describe("private constructor", function () {
+    const { PrivateToken, makePrivateToken, readPrivateToken } = addon;
+
+    it("constructs instances from Rust", () => {
+      const token = makePrivateToken(42);
+      assert.ok(token instanceof PrivateToken);
+      assert.strictEqual(token.value(), 42);
+      assert.strictEqual(readPrivateToken(token), 42);
+    });
+
+    it("throws when constructed from JavaScript", () => {
+      const message = "PrivateToken cannot be constructed from JavaScript";
+      assert.throws(() => new PrivateToken(), TypeError, message);
+      assert.throws(() => new PrivateToken(42), TypeError, message);
+
+      // A subclass reaches the same constructor through `super()`.
+      class Sub extends PrivateToken {}
+      assert.throws(() => new Sub(), TypeError, message);
+    });
+
+    it("works with no Rust constructor function at all", () => {
+      const { PrivateMarker, makePrivateMarker } = addon;
+      const marker = makePrivateMarker("hello");
+      assert.ok(marker instanceof PrivateMarker);
+      assert.strictEqual(marker.label(), "hello");
+      assert.throws(
+        () => new PrivateMarker(),
+        TypeError,
+        "PrivateMarker cannot be constructed from JavaScript"
+      );
     });
   });
 });

@@ -1,0 +1,5 @@
+error: `#[neon(private)]` was removed; to keep JavaScript from constructing the class, move `new` out of the `#[neon::class]` block into a separate `impl` block; a class whose `#[neon::class]` block has no `new` can't be constructed from JavaScript, and is declared with a private constructor in TypeScript
+ --> tests/fail/class-private-attribute.rs:6:12
+  |
+6 |     #[neon(private)]
+  |            ^^^^^^^
