@@ -675,6 +675,9 @@ dependencies. A specta adapter would start there.
   On Node-API 6 and later, `Json` caches `JSON.stringify` and `JSON.parse` on first use. Capturing
   them alongside the receiver wrappers' `valueOf` functions would isolate
   both conversions from later patches to built-ins.
+- **Pick up the ts-rs fix for `bool` keys** ([ts-rs#517](https://github.com/Aleph-Alpha/ts-rs/issues/517)).
+  Once a ts-rs release includes it, update the adapter's ts-rs dependency
+  and remove the [known limitation](05-conversion-reference.md#map-keys).
 - **Resolve local collisions automatically.** A class declared as `Foo`
   and exported as `Bar` can conflict with an exported function `Foo` even
   though their public names differ. Generating a fresh local class name

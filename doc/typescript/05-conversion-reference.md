@@ -561,7 +561,9 @@ gives `{ [key in Id]: V }`.
 `{ [key in boolean]: V }`. TypeScript rejects `boolean` as a key type
 (TS2322), so the declaration file fails to compile. This affects both
 fields and top-level maps in modules using the adapter. Neon passes
-through the provider's output.
+through the provider's output. This is reported upstream as
+[ts-rs#517](https://github.com/Aleph-Alpha/ts-rs/issues/517), with a
+proposed fix in [ts-rs#518](https://github.com/Aleph-Alpha/ts-rs/pull/518).
 
 ## Conformance
 
