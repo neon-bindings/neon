@@ -237,7 +237,7 @@ use std::{borrow::Cow, collections::BTreeMap, marker::PhantomData};
 
 use neon_typescript::{Builtin, TsJsonProbe};
 
-use super::{TsFromJs, TsIntoJs};
+use super::bare::{TsFromJs, TsIntoJs};
 
 // ——— Bare probes ———
 //
