@@ -4,8 +4,8 @@
 //! runs at that position:
 //!
 //! - **JSON** (`#[neon::export(json)]`, or a top-level `Json<T>`): the payload's
-//!   serde_json type, via `TsJson` (or the JSON provider of an adapter, such as
-//!   `neon-ts-rs`, if imported).
+//!   serde_json type, via the JSON provider of an adapter, such as
+//!   `neon-ts-rs`, if imported, or else Neon's built-in `TsJson`.
 //! - **Bare argument**: the values `TryFromJs` accepts, via `TsFromJs`.
 //! - **Bare return**: the value `TryIntoJs` produces, via `TsIntoJs`.
 //!
@@ -144,8 +144,8 @@ fn describe(ty: &syn::Type, json: bool, position: Position, peel: Peel) -> TsTok
     match (json, position) {
         (true, Position::Param) => steps.push("neon_ts_json_param"),
         (true, Position::Return) => steps.push("neon_ts_json_return"),
-        (false, Position::Param) => steps.extend(["neon_ts_bare", "neon_ts_finish_param"]),
-        (false, Position::Return) => steps.extend(["neon_ts_bare", "neon_ts_finish_return"]),
+        (false, Position::Param) => steps.push("neon_ts_bare_param"),
+        (false, Position::Return) => steps.push("neon_ts_bare_return"),
     }
 
     dispatch_chain(&ty, &steps)
